@@ -14,6 +14,7 @@ import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import com.dashlive.app.headunit.NavStep
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -106,6 +107,9 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
     private var videoH = 9
 
     var message: String? = null
+        set(v) { field = v; invalidate() }
+    /** Próxima manobra do Android Auto (pelo Open Headunit); null = sem navegação. */
+    var nav: NavStep? = null
         set(v) { field = v; invalidate() }
     var fps = 0
     var style = Style.SCENE
@@ -230,6 +234,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         val h = height.toFloat()
         if (style == Style.VIDEO) drawOverlay(cv, w, h, dt) else if (!scene3d) drawScene(cv, w, h)
         drawHud(cv, w, h)
+        nav?.let { drawNav(cv, it) }
         drawIndicators(cv, w)
         message?.let { drawMessage(cv, it, w, h) }
         postInvalidateOnAnimation()
@@ -866,6 +871,116 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
             info,
             x0 + pad, rect.bottom - pad + 2f * dp, p,
         )
+    }
+
+    /** Cartão da próxima manobra, no alto à esquerda (abaixo do selo "AO VIVO"). */
+    private fun drawNav(cv: Canvas, n: NavStep) {
+        val x0 = 16f * dp
+        // na cena 2D clara, a velocidade fica logo abaixo do selo: o cartão desce
+        val y0 = (if (style == Style.VIDEO || scene3d) 66f else 160f) * dp
+        val pad = 14f * dp
+        val icon = 44f * dp
+        val textX = x0 + pad + icon + 12f * dp
+        val cw = 270f * dp
+        val maxW = x0 + cw - pad - textX
+        val big = n.distanceText
+        val lines = listOf(n.instruction to 0xFFFFFFFF.toInt(), n.road to 0xFF8AB4F8.toInt(), n.arrivalText to 0x99FFFFFF.toInt())
+            .filter { it.first.isNotEmpty() }
+        val bigH = if (big.isEmpty()) 0f else 30f * dp
+        val lineH = 20f * dp
+        val ch = maxOf(icon, bigH + lines.size * lineH) + 2 * pad
+
+        rect.set(x0, y0, x0 + cw, y0 + ch)
+        p.style = Paint.Style.FILL
+        p.color = 0xD9121519.toInt()
+        cv.drawRoundRect(rect, 18f * dp, 18f * dp, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1f * dp
+        p.color = 0x33FFFFFF
+        cv.drawRoundRect(rect, 18f * dp, 18f * dp, p)
+
+        drawManeuver(cv, x0 + pad + icon / 2f, y0 + ch / 2f, icon, n)
+
+        tp.textAlign = Paint.Align.LEFT
+        var y = y0 + pad
+        if (big.isNotEmpty()) {
+            tp.textSize = 26f * dp
+            tp.isFakeBoldText = true
+            tp.color = 0xFFFFFFFF.toInt()
+            cv.drawText(big, textX, y + 22f * dp, tp)
+            tp.isFakeBoldText = false
+            y += bigH
+        }
+        tp.textSize = 15f * dp
+        for ((t, color) in lines) {
+            tp.color = color
+            cv.drawText(TextUtils.ellipsize(t, tp, maxW, TextUtils.TruncateAt.END).toString(), textX, y + 14f * dp, tp)
+            y += lineH
+        }
+    }
+
+    /** Desenho da manobra: seta que dobra para o lado certo, rotatória ou destino. */
+    private fun drawManeuver(cv: Canvas, cx: Float, cy: Float, size: Float, n: NavStep) {
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = size * 0.13f
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeJoin = Paint.Join.ROUND
+        p.color = 0xFFFFFFFF.toInt()
+        fun head(x: Float, y: Float, deg: Float) { // ponta da seta; deg = direção (0 = para cima)
+            path.reset()
+            for (side in floatArrayOf(-1f, 1f)) {
+                val a = Math.toRadians((deg + 180f + side * 42f).toDouble())
+                path.moveTo(x + sin(a).toFloat() * size * 0.26f, y - cos(a).toFloat() * size * 0.26f)
+                path.lineTo(x, y)
+            }
+            cv.drawPath(path, p)
+        }
+        when (n.kind) {
+            NavStep.Kind.DESTINATION -> {
+                cv.drawCircle(cx, cy - size * 0.1f, size * 0.24f, p)
+                cv.drawLine(cx, cy + size * 0.14f, cx, cy + size * 0.42f, p)
+            }
+            NavStep.Kind.ROUNDABOUT, NavStep.Kind.ROUNDABOUT_ENTER, NavStep.Kind.ROUNDABOUT_EXIT -> {
+                val r = size * 0.16f
+                val y = cy + size * 0.14f
+                cv.drawCircle(cx, y, r, p)
+                cv.drawLine(cx, y + r, cx, cy + size * 0.48f, p)
+                cv.drawLine(cx, y - r, cx, cy - size * 0.46f, p)
+                head(cx, cy - size * 0.46f, 0f)
+            }
+            NavStep.Kind.U_TURN -> {
+                val s = if (n.side == NavStep.Side.RIGHT) 1f else -1f
+                val r = size * 0.2f
+                path.reset()
+                path.moveTo(cx - s * r, cy + size * 0.4f)
+                path.lineTo(cx - s * r, cy - size * 0.12f)
+                rect.set(cx - r, cy - size * 0.12f - r, cx + r, cy - size * 0.12f + r)
+                path.arcTo(rect, if (s > 0) 180f else 0f, if (s > 0) 180f else -180f)
+                path.lineTo(cx + s * r, cy + size * 0.2f)
+                cv.drawPath(path, p)
+                head(cx + s * r, cy + size * 0.2f, 180f)
+            }
+            else -> {
+                // desvios leves aparecem com pelo menos 35° para dar para ver o lado
+                val deg = n.bendDeg.let { if (it == 0f) 0f else if (it > 0f) maxOf(it, 35f) else minOf(it, -35f) }
+                val a = Math.toRadians(deg.toDouble())
+                // desloca para o lado contrário da curva: o desenho fica centrado
+                val sharp = abs(deg) > 100f // volta para trás: começa mais alto e vai mais longe
+                val bx = cx - sin(a).toFloat() * size * (if (sharp) 0.34f else 0.2f)
+                val by = cy + size * (if (deg == 0f) 0f else if (sharp) -0.34f else -0.08f)
+                val ex = bx + sin(a).toFloat() * size * (if (sharp) 0.78f else 0.42f)
+                val ey = by - cos(a).toFloat() * size * (if (sharp) 0.78f else 0.42f)
+                path.reset()
+                path.moveTo(bx, cy + size * 0.42f)
+                path.lineTo(bx, by)
+                path.lineTo(ex, ey)
+                cv.drawPath(path, p)
+                head(ex, ey, deg)
+            }
+        }
+        p.strokeCap = Paint.Cap.BUTT
+        p.strokeJoin = Paint.Join.MITER
+        p.style = Paint.Style.FILL
     }
 
     /** Mensagem no meio da tela, quebrando linha para caber (erros podem ser longos). */

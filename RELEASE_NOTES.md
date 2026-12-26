@@ -1,3 +1,14 @@
+## DashLive 1.13.0
+
+O Android Auto dentro da Estrada, com o Open Headunit.
+
+- **Navegação na Estrada.** A próxima manobra do Android Auto aparece na Estrada, com distância, rua e hora de chegada. Na cena 3D, a faixa azul vira na esquina. Precisa do Open Headunit 4.1.0 ou mais novo, baixado do GitHub, com o DashLive marcado em Ajustes → Navegação → "Share navigation with apps".
+- **Botão Android Auto.** Fica destacado quando o Android Auto está conectado e traz o mapa de volta com um toque. Sem conexão, abre o Open Headunit e procura o celular no cabo USB.
+- **Dia e noite juntos.** O Android Auto pode escurecer junto com o DashLive (desligado por padrão, em Ajustes → Android Auto).
+- **Nova licença.** O DashLive passa a usar a GNU AGPL v3. As versões até a 1.12.0 continuam disponíveis pela licença MIT. Os créditos estão em Ajustes → Sobre → "Licença e créditos".
+
+Limitações conhecidas: a integração ainda não foi testada com um celular conectado ao Android Auto. O Waze e o Maps podem não enviar todas as informações.
+
 ## DashLive 1.12.0
 
 Avisos de estrada, viagens gravadas, cena 3D mais detalhada e novas opções de câmera.
