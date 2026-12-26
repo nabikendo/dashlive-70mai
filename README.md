@@ -21,7 +21,20 @@ Para atualizar uma instalação da versão estável ou da prévia `1.8.0-rc.1`, 
 | Modo Estrada | O detector identifica veículos e pessoas no próprio aparelho. A cena 3D acompanha as ruas do OpenStreetMap quando há dados disponíveis. Você também pode exibir as detecções sobre o vídeo. |
 | Mapas offline | Em **Ajustes → Mapas offline**, escolha a região pela localização ou por um link do OpenStreetMap. O download pode ser retomado, e a Estrada consulta os dados salvos antes de buscar ruas na internet. |
 | Painel OBD2 | Com um adaptador ELM327 Bluetooth pareado, o painel mostra velocidade, rotação e outros dados fornecidos pelo veículo. A leitura de setas e faróis é específica do Ford Ka testado. |
+| Android Auto | Com o [Open Headunit](https://github.com/andreknieriem/open-headunit) instalado, a Estrada mostra a próxima manobra do Maps ou do Waze, e a faixa azul vira na esquina. Veja [como ligar](#android-auto). |
 | Controles no celular | A barra compacta reúne **Câmeras**, **Reconectar**, **Tela cheia**, **Estrada** e **Ajustes**. OBD2, diagnóstico, atualização e Android Auto ficam em **Ajustes → Outros**. |
+
+## Android Auto
+
+O DashLive não projeta o Android Auto: quem faz isso é o [Open Headunit](https://github.com/andreknieriem/open-headunit/releases), um aplicativo separado. Com os dois no mesmo aparelho:
+
+1. Instale o Open Headunit **4.1.0 ou mais novo, baixado do GitHub**. A versão da Play Store não envia a navegação para outros aplicativos.
+2. No Open Headunit, abra **Ajustes → Navegação → Share navigation with apps** e marque o DashLive.
+3. Ligue o celular ao tablet **por cabo USB**, porque o Wi-Fi do tablet fica com a câmera, e toque em **Android Auto** no DashLive.
+
+O botão **Android Auto** fica destacado enquanto a conexão está ativa, e um toque traz o mapa de volta. Em **Ajustes → Android Auto** você pode esconder a navegação ou fazer o Android Auto escurecer junto com o DashLive.
+
+A integração foi testada só em simulação, sem um celular conectado. Falta confirmar quais aplicativos de navegação enviam a manobra.
 
 ## Alertas experimentais
 
@@ -39,4 +52,8 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 
 O APK de desenvolvimento fica em `app/build/outputs/apk/debug/app-debug.apk`. O GitHub Actions executa os testes unitários, compila o APK de distribuição e usa a chave de release para assiná-lo.
 
-[Licença MIT](LICENSE)
+## Licença e créditos
+
+O DashLive é distribuído pela [GNU AGPL v3](LICENSE). As versões até a 1.12.0 foram publicadas pela licença MIT e continuam disponíveis por ela.
+
+A integração com o Android Auto adapta parte do [Open Headunit](https://github.com/andreknieriem/open-headunit), de Andre Rinas e colaboradores, baseado no Headunit de Michael A. Reid. Veja todos os créditos em [CREDITOS.md](CREDITOS.md).

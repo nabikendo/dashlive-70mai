@@ -6,6 +6,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -260,6 +261,46 @@ class OsmMap(
             d += step
         }
         return null
+    }
+
+    /** Rua que sai do trecho: a que distância do carro (m) e para que lado (radianos, direita +). */
+    class Street(val s: Float, val angle: Float)
+
+    /**
+     * Rua que sai do trecho perto de [nearS] (a no máximo [tol] m) com ângulo parecido com [angle]
+     * (radianos, direita +): é a esquina onde a navegação manda virar. A distância do app de navegação
+     * erra alguns metros; o mapa diz onde a esquina está. null = nenhuma rua assim no mapa.
+     */
+    fun turnStreet(c: Corridor, nearS: Float, angle: Float, tol: Float = 35f): Street? {
+        val o = FloatArray(3)
+        c.at(nearS, o)
+        val cx = o[0]; val cy = o[1]
+        val maxDiff = Math.toRadians(40.0).toFloat()
+        val minTurn = Math.toRadians(12.0).toFloat()
+        var best: Street? = null
+        for (w in ways) {
+            if (!w.drivable) continue
+            for (i in 0 until w.count) {
+                val x = w.x(i); val y = w.y(i)
+                if (hypot(x - cx, y - cy) > tol + 5f) continue
+                val (s, d) = c.project(x, y)
+                if (d > 3f || abs(s - nearS) > tol) continue
+                if (best != null && abs(s - nearS) >= abs(best.s - nearS)) continue
+                c.at(s - 1f, o) // rumo de quem chega na esquina
+                val h = o[2]
+                for (j in intArrayOf(i - 1, i + 1)) {
+                    if (j !in 0 until w.count) continue
+                    if (w.oneway == 1 && j < i || w.oneway == -1 && j > i) continue // contramão
+                    val a = signedAngle(atan2(w.x(j) - x, w.y(j) - y), h)
+                    if (abs(a) < minTurn || a > 0 != angle > 0 || abs(a - angle) > maxDiff) continue
+                    // 15 m adiante ainda está no trecho: é a própria rua fazendo a curva, não uma esquina
+                    val k = min(1f, 15f / hypot(w.x(j) - x, w.y(j) - y).coerceAtLeast(1e-3f))
+                    if (c.project(x + (w.x(j) - x) * k, y + (w.y(j) - y) * k).second < 4f) continue
+                    best = Street(s, a)
+                }
+            }
+        }
+        return best
     }
 
     /** Pontos do mapa (lombada, semáforo, radar, ...) à frente, a até [off] m da rota, em ordem. */

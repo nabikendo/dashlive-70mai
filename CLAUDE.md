@@ -1,7 +1,7 @@
 # DashLive — contexto para o Claude Code
 
 App Android (Kotlin) que mostra ao vivo, no tablet (Galaxy Tab S9 FE), o vídeo da dashcam 70mai A200 (DR2210, A200-A1).
-Repositório: github.com/nabikendo/dashlive-70mai (público, licença MIT). Falar com o usuário em português.
+Repositório: github.com/nabikendo/dashlive-70mai (público, licença GNU AGPL v3 a partir da 1.13.0; até a 1.12.0 era MIT). Falar com o usuário em português.
 
 ## A câmera (já descoberto)
 - Wi-Fi `70mai_A200_4025`, câmera em `192.168.0.1` (sem internet). RTSP na porta 554, HTTP na 80 (`/cgi-bin/getdeviceattr.cgi` funciona sem login; o resto exige pareamento com o app oficial).
@@ -71,6 +71,15 @@ Repositório: github.com/nabikendo/dashlive-70mai (público, licença MIT). Fala
 - **Estado da câmera no app** (rc.10): `CameraApi.dvrState` (`DvrState.parse`, testado em `CameraApiTest`) é lido a cada 10 s enquanto o vídeo da A200 está ao vivo (`dvrTick`, começa no `setState(LIVE)`). Selo "AO VIVO • REC" ou "AO VIVO • SEM GRAVAR" (`liveText` no layout). Se a câmera estiver na outra lente (app oficial trocou) e não está alternando, volta para a escolhida. Menu Câmeras mostra "(desconectada)" e não deixa escolher traseira/alternar quando `backcam` = 0. Testado no S24 FE em 27/11/2026: selo "AO VIVO • REC" aparece; com a frontal escolhida, `setwifistream ...sensor=1` mandado por fora foi desfeito em ~5 s ("lente diferente na câmera; voltando para a frontal"). O caso "traseira desconectada" não foi testado (a traseira estava ligada).
 - **Dados do OSM**: em volta da Av. Gomes Calado (−6,8532, −47,9686) não há prédios, árvores nem muros num raio de 450 m (26/11/2026); a cena 3D fica só com a rua.
 - Falta: testar dirigindo (bipes, radar, gravação e replay com movimento), ver prédios/árvores numa área mapeada e o menu com a traseira desconectada.
+
+## Android Auto / Open Headunit (próxima versão, 1.13.0; escrito em 26/12/2026)
+- **Licença**: AGPL v3 (`LICENSE`) desde que entrou código adaptado do Open Headunit (`headunit/HeadUnitContract.kt`). Créditos em `CREDITOS.md`; os dois arquivos vão para `assets/legal` pela tarefa `copyLegal` e aparecem em Ajustes → Sobre → "Licença e créditos…". Código novo copiado de outro projeto: conferir se a licença combina com a AGPL e acrescentar lá.
+- `headunit/HeadUnitLink.kt`: só broadcasts. Recebe `NAVIGATION_UPDATE` e `SESSION_STATE` (receptor exportado: qualquer app pode mandar, então só muda o que aparece na tela) e manda `ACTION_CONNECT`, `ACTION_SET_NIGHT_MODE` e `ACTION_QUERY_STATE` ao `AutomationReceiver`. Armadilha: o pacote é `com.andrerinas.headunitrevived`, os comandos começam com `com.andrerinas.openheadunit`.
+- A navegação só vem do Open Headunit **do GitHub, 4.1.0+**, com o DashLive marcado em Ajustes → Navegação → "Share navigation with apps". Fim da navegação = mensagem vazia (`NavStep.of` devolve null). O destino existe na mensagem, mas não é lido: o Open Headunit diz ao usuário que não o compartilha.
+- `NavStep` (puro, `NavStepTest`): frase, distância, ângulo típico da manobra, validade (30 s andando, 5 min parado). `RoadView.nav` desenha o cartão; `Road3DView.setNav` vira a faixa azul: `updateBend` anda com a velocidade, acha a esquina com `OsmMap.turnStreet` (±35 m) e `TurnPath` (puro, `TurnPathTest`) faz o arco. Nos estilos 2D/vídeo só o cartão aparece.
+- `NightSync` (puro, `NightSyncTest`): pref `aaNight`, **desligada por padrão**, porque o comando GRAVA o tema nos ajustes do Open Headunit e liga o serviço dele. Só manda com o Android Auto conectado, e manda `auto` ao sair. Farol do OBD só conta com o sol abaixo de 10° (de dia ele é obrigatório em rodovia de pista simples).
+- Demo sem Android Auto (debug): `--ez roadDemo true --ez navDemo true`. Mensagem de mentira por adb: `adb shell am broadcast -a com.andrerinas.headunitrevived.NAVIGATION_UPDATE -p com.dashlive.app.debug --ei next_event_type 4 --ei turn_side 2 --ei distance_meters 200 --es road "Av. Brasil" --es estimated_arrival 18:42`.
+- Falta: testar com o Android Auto de verdade (Maps e Waze mandam a manobra?), ver a faixa azul virando no tablet e o tema dia/noite.
 
 ## Build e publicação
 - CI: `.github/workflows/build.yml` (Gradle 8.7, AGP 8.5.2, Kotlin 1.9.24). Baixa o modelo `efficientdet_lite0.tflite` para `app/src/main/assets/` (fora do git).

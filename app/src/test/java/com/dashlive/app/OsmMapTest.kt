@@ -159,4 +159,36 @@ class OsmMapTest {
         assertEquals(1.5f, m.walls[1].height, 0.01f)
         assertEquals(0, m.points.size)
     }
+
+    @Test fun findsTheStreetToTurnInto() {
+        // rua principal para o norte; a 100 m sai uma para a direita, a 130 m uma de mão única que
+        // CHEGA na principal pela direita (contramão para quem vira) e a 160 m uma para a esquerda
+        val m = OsmMap.parse("""{"elements":[
+            ${way(1, "\"highway\":\"residential\"", Triple(1, 0.0, -100.0), Triple(2, 0.0, 100.0), Triple(3, 0.0, 130.0), Triple(4, 0.0, 160.0), Triple(5, 0.0, 300.0))},
+            ${way(2, "\"highway\":\"residential\"", Triple(2, 0.0, 100.0), Triple(6, 80.0, 100.0))},
+            ${way(3, "\"highway\":\"residential\",\"oneway\":\"yes\"", Triple(7, 80.0, 130.0), Triple(3, 0.0, 130.0))},
+            ${way(4, "\"highway\":\"residential\"", Triple(4, 0.0, 160.0), Triple(8, -80.0, 160.0))}
+        ]}""", 0.0, 0.0)
+        val c = m.corridor(m.match(0f, 0f, 0f)!!)
+        val right = (PI / 2).toFloat()
+        // o app de navegação diz 115 m: a esquina de verdade está a 100 m
+        val r = m.turnStreet(c, 115f, right)!!
+        assertEquals(100f, r.s, 1f)
+        assertEquals(right, r.angle, 0.05f)
+        // a 128 m a rua mais perto é contramão: continua valendo a de 100 m
+        assertEquals(100f, m.turnStreet(c, 128f, right)!!.s, 1f)
+        // para a esquerda só há a de 160 m
+        assertEquals(160f, m.turnStreet(c, 150f, -right)!!.s, 1f)
+        assertNull("nada à esquerda perto de 60 m", m.turnStreet(c, 60f, -right))
+        assertNull("saída leve não é uma esquina de 90°", m.turnStreet(c, 100f, 0.35f))
+    }
+
+    @Test fun ownCurveIsNotATurn() {
+        // a própria rua faz a curva de 90° à direita: não há esquina onde virar
+        val m = OsmMap.parse("""{"elements":[
+            ${way(1, "\"highway\":\"residential\"", Triple(1, 0.0, -100.0), Triple(2, 0.0, 40.0), Triple(3, 10.0, 60.0), Triple(4, 30.0, 70.0), Triple(5, 300.0, 70.0))}
+        ]}""", 0.0, 0.0)
+        val c = m.corridor(m.match(0f, 0f, 0f)!!)
+        for (d in listOf(30f, 48f, 62f, 85f)) assertNull("a $d m", m.turnStreet(c, d, (PI / 2).toFloat()))
+    }
 }

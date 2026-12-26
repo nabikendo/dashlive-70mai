@@ -65,6 +65,14 @@ android {
     }
 }
 
+// Licença e créditos vão dentro do app (Ajustes → Sobre), copiados dos arquivos do repositório
+val copyLegal = tasks.register<Copy>("copyLegal") {
+    from(rootProject.file("LICENSE"), rootProject.file("CREDITOS.md"))
+    into(layout.buildDirectory.dir("generated/legal/legal"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/legal"))
+tasks.named("preBuild") { dependsOn(copyLegal) }
+
 dependencies {
     val media3 = "1.4.1"
     implementation("androidx.media3:media3-exoplayer:$media3")

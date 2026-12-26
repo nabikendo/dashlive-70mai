@@ -1146,7 +1146,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         path = renderable(e, strip, pathMi!!, blendOrder = 1)
         pathVb = lastVb
         // caixa grande: a tira muda de forma, não pode sumir por estar "fora da tela"
-        e.renderableManager.setAxisAlignedBoundingBox(e.renderableManager.getInstance(path), Box(0f, 0f, -60f, 30f, 2f, 70f))
+        e.renderableManager.setAxisAlignedBoundingBox(e.renderableManager.getInstance(path), Box(0f, 0f, -60f, 60f, 2f, 80f))
 
         // setas no chão "^" apontando para a frente; giradas na direção da curva
         for (i in 0 until CHEVRONS) {
@@ -1173,13 +1173,80 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         return shiftDir * LANE * shift * (u * u * (3f - 2f * u))
     }
 
+    // Próxima manobra do Android Auto: a faixa azul vira na esquina
+    /** Ângulo pedido (radianos, direita +); 0 = nada a curvar. */
+    private var navAngle = 0f
+    /** Metros até a manobra: o app de navegação manda ~1x por segundo e a cena anda entre uma e outra. */
+    private var navDist = 0f
+    /** Onde a faixa vira (m à frente do carro) e quanto, já acertado pela esquina do mapa. */
+    private var bendD = 0f
+    private var bendAngle = 0f
+    private var bendTimer = 0f
+    /** Rumo da rua antes da esquina, para saber quando o carro já virou. */
+    private var bendH0 = Float.NaN
+    /** Já virou: a manobra antiga ainda pode chegar por um instante e a faixa dobraria de novo. */
+    private var bendDone = false
+
+    /** Manobra a [distM] m virando [deg] graus (direita +); null ou 0 = a faixa segue a rua. */
+    fun setNav(distM: Float?, deg: Float) {
+        if (distM == null || deg == 0f) { navAngle = 0f; bendAngle = 0f; bendDone = false; bendH0 = Float.NaN; return }
+        val a = Math.toRadians(deg.toDouble()).toFloat()
+        if (a != navAngle || distM > navDist + 30f) { bendDone = false; bendH0 = Float.NaN } // outra manobra
+        // mudou de manobra ou de distância bem diferente: recalcula já, sem esperar o meio segundo
+        if (a != navAngle || abs(distM - navDist) > 10f) bendTimer = 0f
+        navAngle = a
+        navDist = distM
+    }
+
+    /** Anda com a manobra e procura a esquina no mapa a cada meio segundo. */
+    private fun updateBend(dt: Float, speed: Float) {
+        if (navAngle == 0f) return
+        navDist -= speed * dt
+        bendD -= speed * dt
+        if (navDist < -15f) { navAngle = 0f; bendAngle = 0f; bendH0 = Float.NaN; return } // passou da esquina: espera a próxima
+        bendTimer -= dt
+        if (bendTimer > 0f) return
+        bendTimer = 0.5f
+        val m = osm; val c = cor
+        if (c != null) {
+            c.at(carS, tmp)
+            if (navDist > 40f || bendH0.isNaN()) bendH0 = tmp[2]
+            else {
+                val turned = OsmMap.signedAngle(tmp[2], bendH0)
+                if (turned > 0 == navAngle > 0 && abs(turned) > abs(navAngle) * 0.6f) bendDone = true
+            }
+        }
+        bendD = navDist
+        bendAngle = if (navDist > BEND_SHOW || bendDone) 0f else navAngle
+        if (bendAngle == 0f || m == null || c == null) return
+        val st = m.turnStreet(c, carS + navDist, navAngle)
+        if (st != null) {
+            bendD = st.s - carS
+            bendAngle = st.angle
+        } else {
+            // a própria rua já faz essa curva: a faixa segue a rua, sem virar duas vezes
+            c.at(carS + navDist - 10f, tmp); val h0 = tmp[2]
+            c.at(carS + navDist + 20f, tmp)
+            val road = OsmMap.signedAngle(tmp[2], h0)
+            if (road > 0 == navAngle > 0 && abs(road) > abs(navAngle) * 0.6f) bendAngle = 0f
+        }
+    }
+
     private val lp = FloatArray(4)
 
     /**
      * Ponto da faixa azul a [s] m do começo (que fica [dStart] m à frente do centro do carro): segue a
-     * faixa do carro na rua (curvas do mapa) mais o desvio do pisca. out = x, z, direção (dx, dz).
+     * faixa do carro na rua (curvas do mapa) mais o desvio do pisca e vira na esquina da navegação.
+     * out = x, z, direção (dx, dz).
      */
     private fun pathPoint(dStart: Float, s: Float, out: FloatArray) {
+        val turnAt = if (bendAngle == 0f) Float.MAX_VALUE else max(0f, bendD - dStart - TurnPath.lead(bendAngle))
+        if (s <= turnAt) { lanePathPoint(dStart, s, out); return }
+        lanePathPoint(dStart, turnAt, out)
+        TurnPath.follow(out[0], out[1], out[2], out[3], bendAngle, s - turnAt, out)
+    }
+
+    private fun lanePathPoint(dStart: Float, s: Float, out: FloatArray) {
         lanePoint(dStart + s, lp)
         val sh = pathX(s)
         val dsh = pathX(s + 0.5f) - pathX(s - 0.5f) // desvio lateral por metro
@@ -1289,6 +1356,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         val speed = (src?.speedKmh ?: 0f) / 3.6f
         travel += dt * speed
         updateMap(dt, speed)
+        updateBend(dt, speed)
 
         // câmera alta atrás do carro, olhando a estrada (como na tela dos carros autônomos)
         camera.lookAt(0.0, CAM_H, CAM_BACK, 0.0, 0.0, -32.0, 0.0, 1.0, 0.0)
@@ -1329,7 +1397,9 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         if (drift.size > 200) { drift.keys.retainAll(objs.map { it.id }.toSet()); driftSide.keys.retainAll(drift.keys) }
 
         // pisca ligado: a faixa azul curva para a faixa do lado (anima em ~0,5 s); desligado: volta
-        val dir = if (left && !right) -1f else if (right && !left) 1f else 0f
+        // (virando na esquina para o mesmo lado da seta, a curva da navegação já basta)
+        val sig = if (left && !right) -1f else if (right && !left) 1f else 0f
+        val dir = if (sig * bendAngle > 0f) 0f else sig
         if (dir != 0f) shiftDir = dir
         shift += ((if (dir != 0f) 1f else 0f) - shift) * min(1f, dt * 5f)
 
@@ -1338,19 +1408,25 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         val lead = objs.filter { abs(it.x) < 1.6f && it.kind != Kind.PERSON && it.z > 0f }.minByOrNull { it.z }
         // começa 0,3 m à frente do seu carro e para 1 m antes da traseira do da frente
         val z0 = -EGO_L / 2f - 0.3f
-        val target = if (dir != 0f) 45f else lead?.let { z0 - (-(DASHCAM + it.z) + EGO_L / 2f) - 1f } ?: 60f
+        val clear = if (bendAngle == 0f) 60f
+        else max(0f, bendD + z0 - TurnPath.lead(bendAngle)) + TurnPath.arc(bendAngle) + 18f // até um pouco depois da esquina
+        val target = if (dir != 0f) 45f else min(clear, lead?.let { z0 - (-(DASHCAM + it.z) + EGO_L / 2f) - 1f } ?: clear)
         pathLen += (target.coerceIn(2f, 90f) - pathLen) * min(1f, dt * 4f)
         updatePath(engine!!, -z0, pathLen)
         pathMi?.setParameter("baseColorFactor", 0.12f, 0.42f, 1.5f, 0.8f + 0.2f * sin(t * 2.2f))
 
         // setas no chão ao longo da curva, com uma onda de brilho correndo para a frente
         val q = FloatArray(4)
+        val show = if (bendAngle != 0f) 1f else shift
+        // na esquina da navegação as setas ficam em volta da curva; com a seta ligada, perto do carro
+        val first = if (bendAngle != 0f) max(5f, bendD + z0 - TurnPath.lead(bendAngle) - 5f) else 7f
         for (i in 0 until CHEVRONS) {
-            if (shift < 0.05f) { hide(chevrons[i]); continue }
-            pathPoint(-z0, 7f + i * 4.5f, q)
-            setYaw(chevrons[i], q[0], 0.05f, q[1], kotlin.math.atan2(-q[2], -q[3]), 1.5f + 0.3f * shift)
+            // atrás do carro da frente a faixa acaba: a seta também não aparece
+            if (show < 0.05f || (bendAngle != 0f && first + i * 4.5f > pathLen)) { hide(chevrons[i]); continue }
+            pathPoint(-z0, first + i * 4.5f, q)
+            setYaw(chevrons[i], q[0], 0.05f, q[1], kotlin.math.atan2(-q[2], -q[3]), 1.5f + 0.3f * show)
             val wave = 0.25f + 0.75f * max(0f, cos(t * 6f - i * 0.9f))
-            val k = wave * shift
+            val k = wave * show
             chevronMi[i]?.setParameter("baseColorFactor", 0.6f * k, 1.4f * k, 6f * k, 1f)
         }
     }
@@ -1484,6 +1560,8 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         private const val CHEVRONS = 5
         private const val PATH_ROWS = 40
         private const val PATH_HALF = 1.0f
+        /** A faixa azul começa a virar na esquina da navegação a esta distância (m). */
+        private const val BEND_SHOW = 75f
         private val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
         /** Largura de uma faixa nas ruas do mapa (m). */
         private const val LANE_W = 4.0f

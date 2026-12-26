@@ -49,6 +49,9 @@ import com.dashlive.app.adas.LanePoly
 import com.dashlive.app.adas.LaneSides
 import com.dashlive.app.adas.Sensitivity
 import com.dashlive.app.databinding.ActivityMainBinding
+import com.dashlive.app.headunit.HeadUnitLink
+import com.dashlive.app.headunit.NavStep
+import com.dashlive.app.headunit.NightSync
 import java.io.File
 
 /**
@@ -133,6 +136,7 @@ class MainActivity : AppCompatActivity() {
             if (!roadMode && !adasOn) return
             if (roadMode) {
                 if (SystemClock.elapsedRealtime() - dayCheckedAt > 60_000) updateDay()
+                if (navStep?.expired(SystemClock.elapsedRealtime(), b.roadView.speedKmh) == true) showNav(null)
                 // rua + limite de velocidade (aviso quando passa do limite)
                 val limit = b.road3d.speedLimitKmh
                 val speed = b.roadView.speedKmh
@@ -159,13 +163,14 @@ class MainActivity : AppCompatActivity() {
                 val t = SystemClock.uptimeMillis() / 1000f
                 val scene = demoScene(t)
                 if (roadMode) {
+                    if (navDemo) showNav(demoNav(t))
                     b.roadView.message = null
                     b.roadView.update(scene)
                     if (routeSim == null) b.roadView.speedKmh = 62f // com a rota, a velocidade vem da rota
                     // setas e faróis de mentira: esquerda 4 s, direita 4 s, nenhuma 4 s; farol alto a cada 12 s
                     val c = t % 12f
-                    b.roadView.turnLeft = c < 4f
-                    b.roadView.turnRight = c >= 4f && c < 8f
+                    b.roadView.turnLeft = c < 4f && !navDemo // com a navegação de mentira, a faixa azul mostra só ela
+                    b.roadView.turnRight = c >= 4f && c < 8f && !navDemo
                     b.roadView.highBeam = t % 24f >= 12f
                     b.roadView.lowBeam = !b.roadView.highBeam
                 }
@@ -323,6 +328,7 @@ class MainActivity : AppCompatActivity() {
         phoneCamMode = (BuildConfig.DEBUG && intent.getBooleanExtra("phoneCam", false)) || prefs.getBoolean("phoneCamTest", false)
         if (phoneCamMode) useNative = true // o detector e o vídeo andam pelo caminho nativo
         roadDemo = BuildConfig.DEBUG && intent.getBooleanExtra("roadDemo", false)
+        navDemo = roadDemo && intent.getBooleanExtra("navDemo", false)
         // teste da rua do mapa sem sair do lugar: --ef mapLat -23.56 --ef mapLon -46.65 --ef mapBearing 310
         fakeMap = roadDemo && intent.hasExtra("mapLat")
         if (fakeMap) {
@@ -377,12 +383,16 @@ class MainActivity : AppCompatActivity() {
         adasConfig = AdasConfig(prefs)
         adas = AdasEngine(this, adasConfig).also { e -> e.listener = { r -> b.adasOverlay.show(r) } }
         if (obdAddr.isNotBlank()) showCarStatus(obdName, false)
+        // fica ligado com o app em segundo plano: ao voltar do Android Auto a manobra já está na tela
+        headunit = HeadUnitLink(this, onNav = ::onHeadunitNav, onSession = ::onHeadunitSession).also { it.register() }
         refreshInfo()
         handler.post { showLastCrash() }
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        headunit?.unregister()
+        headunit = null
         b.road3d.destroy()
         adas?.close()
         adas = null
@@ -402,6 +412,8 @@ class MainActivity : AppCompatActivity() {
         if ((roadMode || adasOn) && !roadDemo) startSpeed()
         updateRoad3d()
         startObd()
+        headunit?.refresh()
+        handler.post(nightTick)
         bindToCameraWifi()
         if (!BuildConfig.DEBUG && pendingRelease == null) checkForUpdate(manual = false)
     }
@@ -409,6 +421,8 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         handler.removeCallbacksAndMessages(null)
+        // fora da tela o DashLive não acompanha o sol nem o farol: o tema volta para o Open Headunit
+        nightSync.release()?.let { headunit?.setNightMode(it) }
         // a câmera guarda a última lente: se a de ré estava ligada pela seta, volta a escolhida
         if (autoRearActive) {
             autoRearActive = false
@@ -1193,6 +1207,22 @@ class MainActivity : AppCompatActivity() {
             alpha = 0.7f
         })
 
+        section(box, "Android Auto (Open Headunit)")
+        val aaNavBox = CheckBox(this).apply {
+            text = "Mostrar a navegação na Estrada"
+            isChecked = aaNav
+        }
+        val aaNightBox = CheckBox(this).apply {
+            text = "Escurecer o Android Auto junto com o DashLive"
+            isChecked = aaNight
+        }
+        fun note(t: String) = TextView(this).apply { text = t; textSize = 13f; alpha = 0.7f }
+        box.addView(note(headunitStatus()))
+        box.addView(aaNavBox)
+        box.addView(note("No Open Headunit, abra Ajustes → Navegação → \"Share navigation with apps\" e marque o DashLive. Precisa da versão 4.1.0 ou mais nova, baixada do GitHub."))
+        box.addView(aaNightBox)
+        box.addView(note("Padrão: desligado. Vale enquanto o DashLive está na tela; ao sair, o tema do Open Headunit passa para Automático (segue o sol), mesmo que antes fosse outro."))
+
         section(box, "Diagnóstico")
         val diagBox = CheckBox(this).apply {
             text = "Gravar diagnóstico (dados e fotos) para análise"
@@ -1209,6 +1239,8 @@ class MainActivity : AppCompatActivity() {
         for ((k, v) in aboutLines()) {
             box.addView(TextView(this).apply { text = "$k: $v"; textSize = 15f })
         }
+        val creditsBtn = android.widget.Button(this).apply { text = "Licença e créditos…"; isAllCaps = false }
+        box.addView(creditsBtn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (6 * d).toInt() })
 
         section(box, "Mapa da Estrada")
         box.addView(TextView(this).apply {
@@ -1249,6 +1281,10 @@ class MainActivity : AppCompatActivity() {
             autoRearOn = autoRearBox.isChecked
             autoRearHold = holdIds.entries.firstOrNull { it.value == holdGroup.checkedRadioButtonId }?.key ?: 3
             if (!autoRearOn && autoRearActive) setAutoRear(false)
+            aaNav = aaNavBox.isChecked
+            aaNight = aaNightBox.isChecked
+            if (!aaNav) onHeadunitNav(null)
+            syncNight()
             if (adasOn) startSpeed() else if (!roadMode) stopSpeed()
             restartDetect()
         }
@@ -1273,7 +1309,38 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Cancelar", null)
             .create()
         mapsBtn.setOnClickListener { dlg.dismiss(); showOfflineMaps() }
+        creditsBtn.setOnClickListener { showLegal("CREDITOS.md") }
         addOtherActions(box) { dlg.dismiss() }
+        dlg.show()
+    }
+
+    /** Uma linha sobre o Open Headunit deste aparelho (Ajustes). */
+    private fun headunitStatus(): String {
+        val hu = headunit ?: return ""
+        val info = hu.info
+        return when {
+            !hu.installed -> "Open Headunit não instalado. Toque em Android Auto para ver como baixar."
+            info == null -> "Open Headunit instalado, mas não respondeu (versões antigas não respondem)."
+            !info.sharesNavigation -> "Open Headunit ${info.version}: esta versão não envia a navegação; use a 4.1.0 ou mais nova, do GitHub."
+            else -> "Open Headunit ${info.version}" + if (hu.session == HeadUnitLink.Session.ON) " • conectado" else ""
+        }
+    }
+
+    /** Créditos e licença, guardados dentro do app (cópia dos arquivos do repositório). */
+    private fun showLegal(file: String) {
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val tv = TextView(this).apply {
+            text = runCatching { assets.open("legal/$file").bufferedReader().use { it.readText() } }
+                .getOrDefault("Veja github.com/${BuildConfig.UPDATE_REPO}")
+            textSize = 13f
+            setTextIsSelectable(true)
+            setPadding(pad, pad, pad, pad)
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(if (file == "LICENSE") "Licença (GNU AGPL v3)" else "Licença e créditos")
+            .setView(android.widget.ScrollView(this).apply { addView(tv) })
+            .setNegativeButton("Fechar", null)
+        if (file != "LICENSE") dlg.setPositiveButton("Ler a licença") { _, _ -> showLegal("LICENSE") }
         dlg.show()
     }
 
@@ -1421,14 +1488,79 @@ class MainActivity : AppCompatActivity() {
         builder.show()
     }
 
+    // ---------------------------------------------------------------- Android Auto (Open Headunit)
+
+    private var headunit: HeadUnitLink? = null
+    private val nightSync = NightSync()
+    /** Manobra mostrada na Estrada agora. */
+    private var navStep: NavStep? = null
+    /** Navegação de mentira (build de teste, `--ez roadDemo true --ez navDemo true`). */
+    private var navDemo = false
+    private var aaNav: Boolean
+        get() = prefs.getBoolean("aaNav", true)
+        set(v) = prefs.edit().putBoolean("aaNav", v).apply()
+    /** Desligado por padrão: o comando muda o tema gravado nos ajustes do Open Headunit. */
+    private var aaNight: Boolean
+        get() = prefs.getBoolean("aaNight", false)
+        set(v) = prefs.edit().putBoolean("aaNight", v).apply()
+
+    private fun onHeadunitNav(step: NavStep?) {
+        // na viagem gravada e na demonstração a navegação de agora não vale
+        if (!replaying && !navDemo) showNav(step.takeIf { aaNav })
+    }
+
+    private fun showNav(step: NavStep?) {
+        navStep = step
+        b.roadView.nav = step
+        b.road3d.setNav(step?.distanceM?.toFloat(), step?.bendDeg ?: 0f)
+    }
+
+    private fun onHeadunitSession(s: HeadUnitLink.Session) {
+        val on = s == HeadUnitLink.Session.ON
+        b.lblAuto.text = if (s == HeadUnitLink.Session.CONNECTING) "Conectando…" else "Android Auto"
+        b.btnAuto.setBackgroundResource(if (on) R.drawable.bg_rail_active else R.drawable.bg_press)
+        b.btnAuto.contentDescription = if (on) "Android Auto, conectado" else "Android Auto"
+        if (s == HeadUnitLink.Session.OFF) onHeadunitNav(null)
+        syncNight()
+    }
+
+    /** Confere dia/noite a cada minuto enquanto o DashLive está na tela. */
+    private val nightTick = object : Runnable {
+        override fun run() {
+            syncNight()
+            handler.postDelayed(this, 60_000)
+        }
+    }
+
+    /** Farol aceso agora (OBD2, Ford Ka). */
+    private var beamsOn = false
+
+    private fun syncNight() {
+        val auto = prefs.getString("roadDay", "auto") == "auto"
+        val night = NightSync.isNight(isDayNow(), beamsOn && auto, sunDegrees())
+        nightSync.update(aaNight, headunit?.session == HeadUnitLink.Session.ON, night)?.let { headunit?.setNightMode(it) }
+    }
+
+    /** Demonstração: vire à direita, à esquerda, saída e rotatória, cada uma vindo de 300 m a 62 km/h. */
+    private fun demoNav(t: Float): NavStep? {
+        val leg = 300f / (62f / 3.6f)
+        val (type, side, road) = listOf(
+            Triple(4, 2, "Avenida Nove de Julho"), Triple(4, 1, "Rua Doutor Plínio de Queiroz"),
+            Triple(8, 2, "BR-153"), Triple(13, 3, "Praça da Matriz"),
+        )[(t / leg).toInt() % 4]
+        return NavStep.of(type, side, (300f * (1f - (t % leg) / leg)).toInt(), road, "", "", 2, 12_300, "18:42", SystemClock.elapsedRealtime())
+    }
+
     /**
      * Android Auto no tablet é feito pelo app Open Headunit (projeto separado, licença AGPL).
-     * O DashLive só o abre; sem ele instalado, mostra o caminho para baixar.
+     * Já conectado: traz a tela dele para a frente. Senão: abre o app e pede para conectar o celular
+     * que estiver no cabo USB. Sem ele instalado, mostra o caminho para baixar.
      */
     private fun openAndroidAuto() {
-        val intent = packageManager.getLaunchIntentForPackage(HEADUNIT_PKG)
-        if (intent != null) {
-            startActivity(intent)
+        val hu = headunit
+        if (hu != null && hu.installed) {
+            val connected = hu.session == HeadUnitLink.Session.ON
+            if (hu.open() && !connected) hu.connect()
             return
         }
         AlertDialog.Builder(this)
@@ -1570,16 +1702,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Altura do sol (graus) na última posição do GPS; null = posição desconhecida. */
+    private fun sunDegrees(): Double? {
+        val lat = prefs.getFloat("lastLat", Float.NaN)
+        val lon = prefs.getFloat("lastLon", Float.NaN)
+        return if (lat.isNaN() || lon.isNaN()) null
+        else Sun.elevation(lat.toDouble(), lon.toDouble(), System.currentTimeMillis())
+    }
+
+    private fun isDayNow(): Boolean = when (prefs.getString("roadDay", "auto")) {
+        "day" -> true
+        "night" -> false
+        else -> sunDegrees()?.let { Sun.isDay(it) }
+            ?: (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17)
+    }
+
     private fun updateDay() {
         dayCheckedAt = SystemClock.elapsedRealtime()
         val mode = prefs.getString("roadDay", "auto")
-        val lat = prefs.getFloat("lastLat", Float.NaN)
-        val lon = prefs.getFloat("lastLon", Float.NaN)
-        val autoDay = if (!lat.isNaN() && !lon.isNaN()) Sun.isDay(lat.toDouble(), lon.toDouble(), System.currentTimeMillis())
-        else java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
-        val day = when (mode) { "day" -> true; "night" -> false; else -> autoDay }
+        val day = isDayNow()
         b.road3d.day = day
         applyNightDim()
+        syncNight()
         b.roadView.dayLabel = when (mode) {
             "day" -> "Dia ☀"
             "night" -> "Noite ☾"
@@ -1767,6 +1911,7 @@ class MainActivity : AppCompatActivity() {
         if (tr == null || tr.durationMs <= 0L) { toast("Viagem sem pontos: ${f.name}"); return }
         if (!roadMode) toggleRoad()
         stopSpeed() // o GPS real não entra na reprodução
+        showNav(null)
         replaying = true
         tripTrack = tr
         tripStartAt = SystemClock.elapsedRealtime()
@@ -1900,6 +2045,7 @@ class MainActivity : AppCompatActivity() {
         turnL = left
         turnR = right
         if (wasTurning != (left || right)) onTurnSignal(left || right)
+        if (beamsOn != (low || high)) { beamsOn = low || high; syncNight() }
         b.carLowBeam.alpha = if (low) 1f else LIGHT_OFF
         b.carHighBeam.alpha = if (high) 1f else LIGHT_OFF
         if (!roadDemo) {
@@ -2133,7 +2279,6 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private val RETRY = Any()
         private val REAR = Any()
-        private const val HEADUNIT_PKG = "com.andrerinas.headunitrevived"
         private const val REQ_LOCATION = 42
         private const val REQ_BT = 43
         private const val REQ_CAMERA = 44

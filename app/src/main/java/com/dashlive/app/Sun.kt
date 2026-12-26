@@ -27,7 +27,10 @@ object Sun {
     }
 
     /** É dia: o sol está acima de -2° (até um pouco depois do pôr do sol ainda há luz). */
-    fun isDay(lat: Double, lon: Double, epochMs: Long) = elevation(lat, lon, epochMs) > -2.0
+    fun isDay(lat: Double, lon: Double, epochMs: Long) = isDay(elevation(lat, lon, epochMs))
+
+    /** O mesmo, com a altura do sol ([elevation]) já calculada. */
+    fun isDay(elevationDeg: Double) = elevationDeg > -2.0
 
     private fun norm(deg: Double): Double = ((deg % 360.0) + 360.0) % 360.0
 }
