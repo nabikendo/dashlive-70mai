@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fundo escuro de carro, com cor suficiente atrás do vidro para a refração aparecer. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#0B1026"
+                android:centerColor="#12233F"
+                android:endColor="#05070D" />
+        </shape>
+    </item>
+    <item android:left="40dp" android:top="120dp" android:right="260dp" android:bottom="420dp">
+        <shape android:shape="oval">
+            <solid android:color="#1D4ED8" />
+        </shape>
+    </item>
+    <item android:left="300dp" android:top="300dp" android:right="30dp" android:bottom="180dp">
+        <shape android:shape="oval">
+            <solid android:color="#B45309" />
+        </shape>
+    </item>
+    <item android:left="180dp" android:top="520dp" android:right="180dp" android:bottom="60dp">
+        <shape android:shape="oval">
+            <solid android:color="#065F46" />
+        </shape>
+    </item>
+</layer-list>

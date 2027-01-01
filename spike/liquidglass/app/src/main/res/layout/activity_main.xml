@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tela de comparação do piloto: Views puro, base escura de carro.
+  O LiquidGlassView envolve o que o vidro deve refratar; os filhos marcados com
+  app:layout_liquidGlass viram vidro. Filho de vidro não deve ter fundo opaco próprio.
+-->
+<com.wexpa.liquidglass.LiquidGlassView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/vidro"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/fundo_estrada"
+    app:liquidGlassAppearance="dark">
+
+    <!-- Conteúdo atrás do vidro: simula a estrada/vídeo do DashLive. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="32dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="72"
+            android:textColor="#FFFFFF"
+            android:textSize="120sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="km/h · estrada simulada atrás do vidro"
+            android:textColor="#CBD5E1"
+            android:textSize="18sp" />
+
+        <TextView
+            android:id="@+id/estado"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Toque nos botões de vidro"
+            android:textColor="#FDE68A"
+            android:textSize="16sp" />
+    </LinearLayout>
+
+    <!-- Cartão de vidro regular no topo. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_margin="16dp"
+        android:orientation="vertical"
+        android:padding="20dp"
+        app:layout_liquidGlass="regular"
+        app:layout_liquidGlassCornerRadius="28dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Câmera 70mai · ao vivo"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Cartão de vidro regular sobre a estrada"
+            android:textColor="#E2E8F0"
+            android:textSize="15sp" />
+    </LinearLayout>
+
+    <!-- Barra inferior de vidro, como a barra de abas do DashLive ficaria. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_margin="16dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:padding="10dp"
+        app:layout_liquidGlass="tabBar"
+        app:layout_liquidGlassInteractive="true">
+
+        <Button
+            android:id="@+id/botaoCamera"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:text="Câmera"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/botaoEstrada"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:text="Estrada"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/botaoVidro"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:text="Vidro: regular"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+
+</com.wexpa.liquidglass.LiquidGlassView>
