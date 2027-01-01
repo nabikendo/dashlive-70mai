@@ -2,11 +2,11 @@
 
 O DashLive exibe o vídeo ao vivo da câmera **70mai A200 (DR2210)** em celulares e tablets Android. No modo **Estrada**, você acompanha a posição dos veículos em uma cena 3D ou sobre a imagem da câmera. Um adaptador OBD2 Bluetooth é opcional para consultar dados do carro.
 
-**[Baixar o APK estável](https://github.com/nabikendo/dashlive-70mai/releases/latest)** · [Novidades da v1.12.0](RELEASE_NOTES.md)
+**[Baixar o APK estável](https://github.com/nabikendo/dashlive-70mai/releases/latest)** · [Novidades da v1.13.0](RELEASE_NOTES.md)
 
 ## Instalação e primeira conexão
 
-1. Em um aparelho ARM com Android 8.0 ou superior, abra a release estável e baixe o arquivo `DashLive-v1.12.0.apk` em **Assets**. Abra o APK e confirme a instalação no Android.
+1. Em um aparelho ARM com Android 8.0 ou superior, abra a release estável e baixe o arquivo `DashLive-v1.13.0.apk` em **Assets**. Abra o APK e confirme a instalação no Android.
 2. Ligue a A200 e conecte o aparelho à rede Wi-Fi da câmera. Feche o aplicativo da 70mai caso ele esteja usando a transmissão.
 3. Abra o DashLive. Use **Câmeras** para alternar entre a frontal e a traseira, se instalada. A A200 transmite uma lente por vez.
 4. Para abrir a visualização **Estrada**, selecione a lente frontal. Se o vídeo não carregar, toque em **Reconectar**. A opção **Ajustes → Forçar RTSP por TCP** também está disponível.

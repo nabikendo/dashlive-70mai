@@ -1,3 +1,19 @@
+## DashLive 1.13.0
+
+Padronização completa, a mesma rodada dos outros aplicativos: tela mais fluida, ajustes completos e mais privacidade.
+
+- **90/120 FPS.** Em Ajustes → Tela e energia, escolha a taxa de atualização entre as que o aparelho oferece (na mesma resolução). Aparelho de taxa única não mostra escolha.
+- **Modo economia.** Limita a tela a 60 Hz, a detecção a metade dos quadros e o brilho. O vídeo não muda.
+- **Trava com biometria (opcional).** Desligada por padrão; ao ligar, pede digital ou a senha do aparelho ao abrir. Permissão nova: `USE_BIOMETRIC`, só para essa trava. Nenhuma outra permissão nova.
+- **Backup dos ajustes.** Exportar e importar em JSON pelo seletor de arquivo. Endereço da câmera, URL personalizada, adaptador OBD e última posição nunca entram no backup.
+- **Busca nos ajustes, atalhos e ícone temático.** Buscar função pelo nome; segurar o ícone abre Estrada, Câmeras ou Ajustes.
+- **Sobre, novidades, agradecimentos, permissões explicadas e página de privacidade** dentro do app, além de introdução na primeira abertura, diagnóstico compartilhável (texto e arquivo), feedback e compartilhar o app.
+- **Privacidade na tela (opcional)** e vibração dos botões liga/desliga.
+
+Parciais honestos: o tema dinâmico muda só a cor de destaque (a base escura continua, porque é tela de carro); o inglês cobre só a parte nova dos Ajustes e os atalhos — o resto continua em português.
+
+Limitações conhecidas: esta versão ainda NÃO foi testada no carro nem em aparelho real com a câmera. A validação foi local (143 testes) e no CI. Se algo falhar na Estrada, no OBD ou nos alertas, avise.
+
 ## DashLive 1.12.0
 
 Avisos de estrada, viagens gravadas, cena 3D mais detalhada e novas opções de câmera.
