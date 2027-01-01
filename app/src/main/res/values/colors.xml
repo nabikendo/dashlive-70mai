@@ -20,4 +20,5 @@
     <!-- luzes do painel do carro: seta/farol baixo verdes, farol alto azul -->
     <color name="light_turn">#FF34C759</color>
     <color name="light_high">#FF4C8DFF</color>
+    <color name="ic_launcher_background">#FF0B0F14</color>
 </resources>

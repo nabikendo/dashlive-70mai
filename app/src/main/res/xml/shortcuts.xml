@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="estrada"
+        android:enabled="true"
+        android:icon="@drawable/ic_road"
+        android:shortcutShortLabel="@string/shortcut_road"
+        android:shortcutLongLabel="@string/shortcut_road">
+        <intent
+            android:action="com.dashlive.app.OPEN_ROAD"
+            android:targetPackage="com.dashlive.app"
+            android:targetClass="com.dashlive.app.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="cameras"
+        android:enabled="true"
+        android:icon="@drawable/ic_swap"
+        android:shortcutShortLabel="@string/shortcut_cameras"
+        android:shortcutLongLabel="@string/shortcut_cameras">
+        <intent
+            android:action="com.dashlive.app.OPEN_CAMERAS"
+            android:targetPackage="com.dashlive.app"
+            android:targetClass="com.dashlive.app.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="ajustes"
+        android:enabled="true"
+        android:icon="@drawable/ic_settings"
+        android:shortcutShortLabel="@string/shortcut_settings"
+        android:shortcutLongLabel="@string/shortcut_settings">
+        <intent
+            android:action="com.dashlive.app.OPEN_SETTINGS"
+            android:targetPackage="com.dashlive.app"
+            android:targetClass="com.dashlive.app.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>
