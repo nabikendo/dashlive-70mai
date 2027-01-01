@@ -72,6 +72,10 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.core:core-ktx:1.13.1")
+    // Trava opcional com biometria (padronização). 1.1.0: compatível com o teto
+    // AGP 8.5.2/Kotlin 1.9.24/compileSdk 34 do Filament; AppCompatActivity já é
+    // FragmentActivity, então não precisa de Compose nem de remendo.
+    implementation("androidx.biometric:biometric:1.1.0")
     // Detecção de carros, pessoas etc. no próprio tablet (simulação da estrada)
     implementation("org.tensorflow:tensorflow-lite-task-vision:0.4.4")
     // Interpreter puro para o modelo de faixa do ADAS (a Task Library só traz a interface, sem o motor).

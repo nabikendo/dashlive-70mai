@@ -18,7 +18,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
 import android.view.Surface
+import android.view.WindowManager
 import android.view.TextureView
 import android.view.View
 import android.widget.CheckBox
@@ -32,6 +36,12 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -101,6 +111,12 @@ class MainActivity : AppCompatActivity() {
     private var phoneRot = 0
     /** Contador para reduzir a detecção quando o aparelho esquenta. */
     private var thermalTick = 0
+    /** Trava biométrica já liberada nesta abertura do processo. */
+    private var biometricUnlocked = false
+    /** Modo economia: detecta em metade dos quadros. */
+    private var economyTick = 0
+    /** Cor de destaque do tema dinâmico (papel de parede, Android 12+); null = paleta do app. */
+    private var dynamicAccent: Int? = null
 
     // Câmera da direita (a outra do par frontal/traseira), sempre pelo player nativo
     private var rearPlayer: NativePlayer? = null
@@ -271,6 +287,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         installCrashLogger()
         useNative = prefs.getBoolean("native", true)
+        applyScreenPrivacy()
+        dynamicAccent = dynamicAccentColor()
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
         hideSystemBars()
@@ -378,7 +396,37 @@ class MainActivity : AppCompatActivity() {
         adas = AdasEngine(this, adasConfig).also { e -> e.listener = { r -> b.adasOverlay.show(r) } }
         if (obdAddr.isNotBlank()) showCarStatus(obdName, false)
         refreshInfo()
+        applyRefreshRate()
         handler.post { showLastCrash() }
+        handler.post { maybeBiometricLock() }
+        handler.post { maybeOnboardingOrWhatsNew() }
+        handler.post { handleShortcutIntent(intent) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShortcutIntent(intent)
+    }
+
+    /** Dobrável/janela redimensionada: o layout acompanha sem reiniciar o vídeo. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val nowPhone = newConfig.smallestScreenWidthDp < 600
+        if (nowPhone != phone && !(BuildConfig.DEBUG && intent.getBooleanExtra("phoneUi", false))) {
+            phone = nowPhone
+            applyCompactLayout()
+            if (!phone) {
+                b.sidePanel.visibility = if (fullscreen) View.GONE else View.VISIBLE
+                for (v in listOf(b.btnAuto, b.btnDiag, b.btnUpdate)) v.visibility = View.VISIBLE
+                for (i in 0 until b.dock.childCount) {
+                    val btn = b.dock.getChildAt(i) as? LinearLayout ?: continue
+                    for (k in 0 until btn.childCount) (btn.getChildAt(k) as? TextView)?.visibility = View.VISIBLE
+                }
+            }
+            fitVideo()
+        }
+        applyRefreshRate()
     }
 
     override fun onDestroy() {
@@ -403,7 +451,7 @@ class MainActivity : AppCompatActivity() {
         updateRoad3d()
         startObd()
         bindToCameraWifi()
-        if (!BuildConfig.DEBUG && pendingRelease == null) checkForUpdate(manual = false)
+        if (!BuildConfig.DEBUG && pendingRelease == null && prefs.getBoolean("autoUpdateCheck", true)) checkForUpdate(manual = false)
     }
 
     override fun onStop() {
@@ -1002,7 +1050,13 @@ class MainActivity : AppCompatActivity() {
             forceTcp || autoTcp -> "ExoPlayer / TCP"
             else -> "ExoPlayer / UDP"
         },
-        "Versão do app" to BuildConfig.VERSION_NAME,
+        "Versão do app" to "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+        "Pacote" to packageName,
+        "Aparelho" to "${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE}",
+        "Tela" to (offeredRates().takeIf { it.isNotEmpty() }
+            ?.joinToString("/") { "$it Hz" } ?: "taxa única"),
+        "Licença" to "MIT",
+        "Código" to "github.com/${BuildConfig.UPDATE_REPO}",
     )
 
     private fun setFullscreen(on: Boolean) {
@@ -1057,7 +1111,9 @@ class MainActivity : AppCompatActivity() {
             when (e.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     view.animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).start()
-                    view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (prefs.getBoolean("vibrateButtons", true)) {
+                        view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    }
                 }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
                     view.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
@@ -1117,7 +1173,7 @@ class MainActivity : AppCompatActivity() {
             text = title.uppercase()
             textSize = 13f
             letterSpacing = 0.08f
-            setTextColor(getColor(R.color.primary))
+            setTextColor(dynamicAccent ?: getColor(R.color.primary))
             setPadding(0, ((if (box.childCount == 0) 4 else 22) * d).toInt(), 0, (4 * d).toInt())
         })
     }
@@ -1231,6 +1287,9 @@ class MainActivity : AppCompatActivity() {
         }
         box.addView(ipField); box.addView(urlField); box.addView(tcpBox)
 
+        var dlgRef: AlertDialog? = null
+        val applyStandard = addStandardSettings(box) { dlgRef?.dismiss() }
+
         val applyAdas = {
             adasConfig.enabled = fcwBox.isChecked || ldwBox.isChecked
             adasConfig.fcwEnabled = fcwBox.isChecked
@@ -1258,6 +1317,7 @@ class MainActivity : AppCompatActivity() {
             .setView(scroll)
             .setPositiveButton("Salvar") { _, _ ->
                 applyAdas()
+                applyStandard()
                 // só reconecta o vídeo se mudou algo da câmera (antes reconectava sempre)
                 val newIp = ipField.text.toString().trim()
                 val newUrl = urlField.text.toString().trim()
@@ -1272,6 +1332,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancelar", null)
             .create()
+        dlgRef = dlg
         mapsBtn.setOnClickListener { dlg.dismiss(); showOfflineMaps() }
         addOtherActions(box) { dlg.dismiss() }
         dlg.show()
@@ -1407,11 +1468,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Diagnóstico da câmera")
             .setView(scroll)
             .setNegativeButton("Fechar", null)
-            .setNeutralButton("Copiar") { _, _ ->
-                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cb.setPrimaryClip(android.content.ClipData.newPlainText("diagnostico", r.report))
-                toast("Copiado")
-            }
+            .setNeutralButton("Copiar / compartilhar") { _, _ -> shareDiagnostic(r.report) }
         r.workingUrl?.let { url ->
             builder.setPositiveButton("Usar e conectar") { _, _ ->
                 customUrl = url
@@ -1562,7 +1619,12 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyNightDim() {
         val dim = roadMode && !b.road3d.day && prefs.getBoolean("nightDim", true)
-        val target = if (dim) 0.2f else android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        // economia: teto de brilho honesto (0,6); o modo noturno continua mais escuro
+        val target = when {
+            dim -> 0.2f
+            prefs.getBoolean("economyMode", false) -> 0.6f
+            else -> android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
         val lp = window.attributes
         if (lp.screenBrightness != target) {
             lp.screenBrightness = target
@@ -2051,6 +2113,8 @@ class MainActivity : AppCompatActivity() {
         // aparelho quente: detecta em menos quadros para não travar (nível 3 = grave, 4 = crítico)
         val heat = thermalLevel()
         if (heat >= 3 && (++thermalTick % (if (heat >= 4) 4 else 2)) != 0) return
+        // modo economia: metade dos quadros de detecção (o vídeo continua igual)
+        if (prefs.getBoolean("economyMode", false) && (++economyTick % 2) != 0) return
         if (!useNative || !detecting.compareAndSet(false, true)) return
         val tv = b.textureView
         if (!tv.isAvailable || tv.width == 0 || tv.height == 0 || videoW <= 0 || videoH <= 0) {
@@ -2130,6 +2194,463 @@ class MainActivity : AppCompatActivity() {
         return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
     }
 
+    // ---------------------------------------------------------------- padronização
+
+    /** Taxas que a tela deste aparelho reporta (Hz). */
+    private fun offeredRates(): List<Int> {
+        val display = if (Build.VERSION.SDK_INT >= 30) display
+            else @Suppress("DEPRECATION") windowManager.defaultDisplay
+        return DisplayRates.offered(display?.supportedModes?.map { it.refreshRate } ?: emptyList())
+    }
+
+    /**
+     * 90/120 FPS: escolhe um modo que o aparelho reporta (mesma resolução, taxa pedida);
+     * economia limita a 60 Hz. Aparelho de taxa única: não mexe em nada.
+     */
+    private fun applyRefreshRate() {
+        val display = if (Build.VERSION.SDK_INT >= 30) display
+            else @Suppress("DEPRECATION") windowManager.defaultDisplay
+        val modes = display?.supportedModes ?: return
+        val offered = DisplayRates.offered(modes.map { it.refreshRate })
+        val wanted = prefs.getInt("refreshRate", 0)
+        val target = DisplayRates.effective(offered, wanted, prefs.getBoolean("economyMode", false))
+        val lp = window.attributes
+        if (target == null) {
+            if (lp.preferredDisplayModeId != 0) { lp.preferredDisplayModeId = 0; window.attributes = lp }
+            return
+        }
+        val current = display.mode
+        val mode = modes.filter {
+            kotlin.math.round(it.refreshRate).toInt() == target &&
+                it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+        }.firstOrNull() ?: modes.firstOrNull { kotlin.math.round(it.refreshRate).toInt() == target }
+        if (mode != null && lp.preferredDisplayModeId != mode.modeId) {
+            lp.preferredDisplayModeId = mode.modeId
+            window.attributes = lp
+        }
+    }
+
+    /** Tema dinâmico honesto: cor de destaque do papel de parede (Android 12+) nos títulos/destaques.
+     *  A base escura continua — é tela de carro, não pode clarear com o papel de parede. */
+    private fun dynamicAccentColor(): Int? {
+        if (!prefs.getBoolean("dynamicTheme", true)) return null
+        if (Build.VERSION.SDK_INT < 31) return null
+        return runCatching { getColor(android.R.color.system_accent1_200) }.getOrNull()
+    }
+
+    private fun applyScreenPrivacy() {
+        if (prefs.getBoolean("screenPrivacy", false)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    /** Trava opcional ao abrir (opt-in). Sem biometria/senha no aparelho, não trava ninguém fora. */
+    private fun maybeBiometricLock() {
+        if (biometricUnlocked || !prefs.getBoolean("biometricLock", false)) return
+        val authenticators = if (Build.VERSION.SDK_INT >= 30) {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK
+        }
+        if (BiometricManager.from(this).canAuthenticate(authenticators) !=
+            BiometricManager.BIOMETRIC_SUCCESS
+        ) return
+        val prompt = BiometricPrompt(
+            this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    biometricUnlocked = true
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (!biometricUnlocked) finish()
+                }
+            },
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("DashLive")
+            .setSubtitle("Confirme para abrir")
+            .setAllowedAuthenticators(authenticators)
+            .apply {
+                if (Build.VERSION.SDK_INT < 30) setNegativeButtonText("Cancelar")
+            }
+            .build()
+        runCatching { prompt.authenticate(info) }
+    }
+
+    /** Primeira abertura: introdução pulável. Versão nova: novidades uma vez. */
+    private fun maybeOnboardingOrWhatsNew() {
+        if (!prefs.getBoolean("onboardingSeen", false)) {
+            prefs.edit().putBoolean("onboardingSeen", true)
+                .putString("lastSeenVersion", BuildConfig.VERSION_NAME).apply()
+            showOnboarding(0)
+        } else if (prefs.getString("lastSeenVersion", "") != BuildConfig.VERSION_NAME) {
+            prefs.edit().putString("lastSeenVersion", BuildConfig.VERSION_NAME).apply()
+            showTextDialog(StandardTexts.WHATS_NEW_TITLE, StandardTexts.WHATS_NEW)
+        }
+    }
+
+    private fun showOnboarding(page: Int) {
+        val (title, body) = StandardTexts.ONBOARDING[page]
+        val last = page == StandardTexts.ONBOARDING.lastIndex
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(body)
+            .setPositiveButton(if (last) "Começar" else "Próximo") { _, _ ->
+                if (!last) showOnboarding(page + 1)
+            }
+            .apply { if (!last) setNegativeButton("Pular", null) }
+            .show()
+    }
+
+    private fun showTextDialog(title: String, body: String) {
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val tv = TextView(this).apply {
+            text = body; textSize = 15f; setTextIsSelectable(true)
+            setTextColor(getColor(R.color.text)); setPadding(pad, pad, pad, pad)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(android.widget.ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("Fechar", null)
+            .show()
+    }
+
+    private fun showPermissionsExplained() {
+        val granted = mapOf(
+            "Câmera" to Manifest.permission.CAMERA,
+            "Localização (GPS)" to Manifest.permission.ACCESS_FINE_LOCATION,
+            "Bluetooth" to Manifest.permission.BLUETOOTH_CONNECT,
+        )
+        val body = StandardTexts.PERMISSIONS.joinToString("\n\n") { (name, why) ->
+            val state = granted[name]?.let {
+                if (checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED) " (permitida)"
+                else " (não permitida)"
+            } ?: ""
+            "• $name$state — $why"
+        }
+        showTextDialog("Permissões explicadas", body)
+    }
+
+    /** Atalhos do ícone: Estrada / Câmeras / Ajustes. */
+    private fun handleShortcutIntent(intent: Intent?) {
+        when (intent?.action) {
+            "com.dashlive.app.OPEN_ROAD" -> if (!roadMode) toggleRoad()
+            "com.dashlive.app.OPEN_CAMERAS" -> pickCamera()
+            "com.dashlive.app.OPEN_SETTINGS" -> showSettings()
+        }
+    }
+
+    /** Diagnóstico exportável: copiar, compartilhar texto ou arquivo .txt (sem posição/OBD). */
+    private fun shareDiagnostic(report: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Diagnóstico")
+            .setItems(arrayOf("Copiar", "Compartilhar texto", "Compartilhar arquivo (.txt)")) { _, i ->
+                when (i) {
+                    0 -> {
+                        val cb = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cb.setPrimaryClip(android.content.ClipData.newPlainText("diagnostico", report))
+                        toast("Copiado")
+                    }
+                    1 -> shareText("Diagnóstico do DashLive", report)
+                    else -> {
+                        val dir = File(cacheDir, "diagnostico").apply { mkdirs() }
+                        val f = File(dir, "dashlive-diagnostico.txt").apply { writeText(report) }
+                        val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }, "Compartilhar diagnóstico"))
+                    }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun shareText(subject: String, body: String) {
+        runCatching {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, body)
+            }, subject))
+        }
+    }
+
+    /** Resumo sem segredo para feedback: versão, aparelho, motor. Sem posição, sem OBD, sem IP. */
+    private fun feedbackSummary(): String =
+        "DashLive ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
+            "${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE}\n" +
+            "Motor de vídeo: ${if (useNative) "nativo" else "ExoPlayer"}\n" +
+            "Tela: ${offeredRates().joinToString("/") { "$it Hz" }}\n\nDescreva o problema:\n"
+
+    private fun showFeedback() {
+        AlertDialog.Builder(this)
+            .setTitle("Enviar feedback")
+            .setItems(arrayOf("Abrir issue no GitHub", "Compartilhar com resumo do aparelho")) { _, i ->
+                if (i == 0) {
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://github.com/${BuildConfig.UPDATE_REPO}/issues/new")))
+                    }
+                } else {
+                    shareText("Feedback do DashLive", feedbackSummary())
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun shareApp() {
+        shareText(
+            "DashLive 70mai",
+            "DashLive: vídeo ao vivo da câmera 70mai A200 no celular/tablet, com Estrada 3D e OBD2.\n" +
+                "https://github.com/${BuildConfig.UPDATE_REPO}/releases/latest",
+        )
+    }
+
+    /** Busca global nos ajustes/funções. */
+    private fun showSettingsSearch() {
+        val d = resources.displayMetrics.density
+        val pad = (20 * d).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (8 * d).toInt(), pad, (8 * d).toInt())
+        }
+        val field = EditText(this).apply { hint = "Buscar: mapa, biometria, backup…" }
+        val list = android.widget.ListView(this)
+        box.addView(field)
+        box.addView(list, LinearLayout.LayoutParams(-1, (320 * d).toInt()))
+        var entries = SettingsSearch.filter("")
+        val adapter = android.widget.ArrayAdapter(
+            this, android.R.layout.simple_list_item_1, entries.map { it.title }.toMutableList()
+        )
+        list.adapter = adapter
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Buscar nos ajustes")
+            .setView(box)
+            .setNegativeButton("Fechar", null)
+            .create()
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) {
+                entries = SettingsSearch.filter(s?.toString() ?: "")
+                adapter.clear(); adapter.addAll(entries.map { it.title }); adapter.notifyDataSetChanged()
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        list.setOnItemClickListener { _, _, i, _ ->
+            dlg.dismiss()
+            openSearchEntry(entries[i].id)
+        }
+        dlg.show()
+    }
+
+    private fun openSearchEntry(id: String) {
+        when (id) {
+            "cameras" -> pickCamera()
+            "estrada" -> if (!roadMode) toggleRoad()
+            "viagens" -> showTrips()
+            "mapas" -> showOfflineMaps()
+            "obd" -> showObdDialog()
+            "diagnostico" -> runDiagnostics()
+            "atualizar" -> checkForUpdate(manual = true)
+            "permissoes" -> showPermissionsExplained()
+            "privacidade" -> showTextDialog(StandardTexts.PRIVACY_TITLE, StandardTexts.PRIVACY)
+            "agradecimentos" -> showTextDialog(StandardTexts.CREDITS_TITLE, StandardTexts.CREDITS)
+            "novidades" -> showTextDialog(StandardTexts.WHATS_NEW_TITLE, StandardTexts.WHATS_NEW)
+            "feedback" -> showFeedback()
+            "compartilhar" -> shareApp()
+            "android-auto" -> openAndroidAuto()
+            "introducao" -> showOnboarding(0)
+            // o resto mora nos Ajustes (a seção certa está lá dentro)
+            else -> showSettings()
+        }
+    }
+
+    // ---- backup das configurações (SAF: o usuário escolhe o arquivo) ----
+    private fun exportBackup() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "dashlive-ajustes.json")
+        }
+        runCatching { @Suppress("DEPRECATION") startActivityForResult(intent, REQ_BACKUP_EXPORT) }
+            .onFailure { toast("Não foi possível abrir o seletor de arquivo") }
+    }
+
+    private fun importBackup() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        runCatching { @Suppress("DEPRECATION") startActivityForResult(intent, REQ_BACKUP_IMPORT) }
+            .onFailure { toast("Não foi possível abrir o seletor de arquivo") }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            REQ_BACKUP_EXPORT -> runCatching {
+                val json = SettingsBackup.export(prefs.all)
+                contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                    ?: error("sem acesso ao arquivo")
+                toast("Backup exportado (sem endereço da câmera, posição ou OBD)")
+            }.onFailure { toast("Falha ao exportar: ${it.message}") }
+            REQ_BACKUP_IMPORT -> runCatching {
+                val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("sem acesso ao arquivo")
+                val values = SettingsBackup.import(text)
+                val ed = prefs.edit()
+                for ((k, v) in values) when (v) {
+                    is Boolean -> ed.putBoolean(k, v)
+                    is Int -> ed.putInt(k, v)
+                    is Float -> ed.putFloat(k, v)
+                    is String -> ed.putString(k, v)
+                }
+                ed.apply()
+                applyScreenPrivacy(); dynamicAccent = dynamicAccentColor(); applyRefreshRate(); applyNightDim()
+                toast("Configurações importadas (${values.size} itens). Reabra os Ajustes para conferir.")
+            }.onFailure { toast("Não importou: ${it.message}") }
+        }
+    }
+
+    /**
+     * Seções novas dos Ajustes (padronização). Devolve a função que salva ao tocar em Salvar.
+     * [dismiss] fecha o diálogo dos Ajustes para abrir outra tela.
+     */
+    private fun addStandardSettings(box: LinearLayout, dismiss: () -> Unit): () -> Unit {
+        val d = resources.displayMetrics.density
+        fun note(text: String) = box.addView(TextView(this).apply {
+            this.text = text; textSize = 13f; alpha = 0.7f
+        })
+        fun check(label: String, key: String, def: Boolean): CheckBox =
+            CheckBox(this).apply {
+                text = label
+                isChecked = prefs.getBoolean(key, def)
+                minHeight = (48 * d).toInt()
+            }.also { box.addView(it) }
+        fun action(label: String, act: () -> Unit) {
+            box.addView(android.widget.Button(this).apply {
+                text = label; isAllCaps = false
+                minHeight = (48 * d).toInt()
+                setOnClickListener { dismiss(); act() }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (4 * d).toInt() })
+        }
+
+        section(box, getString(R.string.std_section_screen))
+        // FPS: só taxas que o aparelho reporta
+        val offered = offeredRates()
+        var rateChoice = prefs.getInt("refreshRate", 0)
+        if (offered.size >= 2) {
+            box.addView(TextView(this).apply {
+                text = getString(R.string.std_refresh_rate)
+                setPadding(0, (6 * d).toInt(), 0, 0)
+            })
+            val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+            val options = listOf(0) + offered
+            val ids = options.associateWith { View.generateViewId() }
+            for ((rate, id) in ids) {
+                group.addView(RadioButton(this).apply {
+                    this.id = id
+                    text = if (rate == 0) getString(R.string.std_refresh_auto) else "$rate Hz"
+                    minHeight = (48 * d).toInt()
+                })
+            }
+            group.check(ids[rateChoice] ?: ids.getValue(0))
+            group.setOnCheckedChangeListener { _, checked ->
+                rateChoice = ids.entries.firstOrNull { it.value == checked }?.key ?: 0
+            }
+            box.addView(group)
+        } else {
+            note("Este aparelho oferece uma taxa de tela só (${offered.firstOrNull() ?: 60} Hz) — nada a escolher aqui.")
+        }
+        val economyBox = check(getString(R.string.std_economy), "economyMode", false)
+        val dynamicBox = check(getString(R.string.std_dynamic_theme), "dynamicTheme", true)
+        if (Build.VERSION.SDK_INT < 31) note("Tema dinâmico precisa de Android 12 ou mais novo.")
+        val privacyBox = check(getString(R.string.std_screen_privacy), "screenPrivacy", false)
+        val vibrateBox = check(getString(R.string.std_vibrate), "vibrateButtons", true)
+        val nightBox = check(getString(R.string.std_night_dim), "nightDim", true)
+        val autoRoadBox = check(getString(R.string.std_auto_road), "autoRoad", true)
+        val autoUpdateBox = check(getString(R.string.std_auto_update), "autoUpdateCheck", true)
+
+        section(box, getString(R.string.std_section_security))
+        val biometricBox = check(getString(R.string.std_biometric), "biometricLock", false)
+        note("Desligada por padrão. Se o aparelho não tiver biometria nem senha, a trava não é aplicada.")
+
+        section(box, getString(R.string.std_section_language))
+        var languageChoice = prefs.getString("language", "system") ?: "system"
+        val langOptions = listOf(
+            "system" to getString(R.string.std_language_system),
+            "pt-BR" to "Português",
+            "en" to "English (partial)",
+        )
+        val langGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        val langIds = langOptions.associate { it.first to View.generateViewId() }
+        for ((code, label) in langOptions) {
+            langGroup.addView(RadioButton(this).apply {
+                id = langIds.getValue(code); text = label; minHeight = (48 * d).toInt()
+            })
+        }
+        langGroup.check(langIds[languageChoice] ?: langIds.getValue("system"))
+        langGroup.setOnCheckedChangeListener { _, checked ->
+            languageChoice = langIds.entries.firstOrNull { it.value == checked }?.key ?: "system"
+        }
+        box.addView(langGroup)
+        note(getString(R.string.std_language_note))
+
+        section(box, getString(R.string.std_section_backup))
+        note(getString(R.string.std_backup_note))
+        action(getString(R.string.std_backup_export)) { exportBackup() }
+        action(getString(R.string.std_backup_import)) { importBackup() }
+
+        section(box, getString(R.string.std_section_help))
+        action("Buscar nos ajustes…") { showSettingsSearch() }
+        action("Novidades desta versão") {
+            showTextDialog(StandardTexts.WHATS_NEW_TITLE, StandardTexts.WHATS_NEW)
+        }
+        action("Permissões explicadas") { showPermissionsExplained() }
+        action("Privacidade") { showTextDialog(StandardTexts.PRIVACY_TITLE, StandardTexts.PRIVACY) }
+        action("Agradecimentos") { showTextDialog(StandardTexts.CREDITS_TITLE, StandardTexts.CREDITS) }
+        action("Rever a introdução") { showOnboarding(0) }
+        action("Enviar feedback") { showFeedback() }
+        action("Compartilhar o app") { shareApp() }
+
+        return {
+            val languageChanged = languageChoice != (prefs.getString("language", "system") ?: "system")
+            prefs.edit()
+                .putInt("refreshRate", rateChoice)
+                .putBoolean("economyMode", economyBox.isChecked)
+                .putBoolean("dynamicTheme", dynamicBox.isChecked)
+                .putBoolean("screenPrivacy", privacyBox.isChecked)
+                .putBoolean("vibrateButtons", vibrateBox.isChecked)
+                .putBoolean("nightDim", nightBox.isChecked)
+                .putBoolean("autoRoad", autoRoadBox.isChecked)
+                .putBoolean("autoUpdateCheck", autoUpdateBox.isChecked)
+                .putBoolean("biometricLock", biometricBox.isChecked)
+                .putString("language", languageChoice)
+                .apply()
+            applyScreenPrivacy()
+            dynamicAccent = dynamicAccentColor()
+            applyRefreshRate()
+            applyNightDim()
+            if (biometricBox.isChecked) biometricUnlocked = true // não trava quem acabou de ligar
+            if (languageChanged) {
+                AppCompatDelegate.setApplicationLocales(
+                    if (languageChoice == "system") LocaleListCompat.getEmptyLocaleList()
+                    else LocaleListCompat.forLanguageTags(languageChoice)
+                )
+            }
+        }
+    }
+
     companion object {
         private val RETRY = Any()
         private val REAR = Any()
@@ -2137,6 +2658,8 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_LOCATION = 42
         private const val REQ_BT = 43
         private const val REQ_CAMERA = 44
+        private const val REQ_BACKUP_EXPORT = 45
+        private const val REQ_BACKUP_IMPORT = 46
         /** Transparência de uma luz do painel apagada. */
         private const val LIGHT_OFF = 0.15f
 

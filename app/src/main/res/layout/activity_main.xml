@@ -161,6 +161,7 @@
 
             <TextureView
                 android:id="@+id/textureView"
+                android:contentDescription="Vídeo ao vivo da câmera"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:visibility="gone" />
@@ -182,6 +183,7 @@
 
             <com.dashlive.app.RoadView
                 android:id="@+id/roadView"
+                android:contentDescription="Estrada: veículos detectados à frente"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:visibility="gone" />
@@ -195,6 +197,7 @@
 
             <TextView
                 android:id="@+id/overlay"
+                android:accessibilityLiveRegion="polite"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
@@ -335,6 +338,7 @@
 
                     <TextView
                         android:id="@+id/title"
+                        android:accessibilityLiveRegion="polite"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="10dp"
@@ -346,6 +350,7 @@
 
                 <TextView
                     android:id="@+id/subtitle"
+                        android:accessibilityLiveRegion="polite"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
@@ -424,6 +429,7 @@
 
                 <TextView
                     android:id="@+id/carStatus"
+                    android:accessibilityLiveRegion="polite"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
@@ -536,6 +542,7 @@
 
                 <LinearLayout
                     android:id="@+id/btnUpdateNow"
+                    android:contentDescription="Baixar e instalar a atualização"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
                     android:layout_marginTop="12dp"
