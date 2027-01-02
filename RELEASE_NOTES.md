@@ -24,7 +24,7 @@ Correções:
 - As viagens e a última posição ficam fora do backup do Google.
 - O app não fecha mais com erro quando o Android encerra ou recria a tela com a Estrada 3D montada: por exemplo, ao mudar o tamanho da letra ou o idioma do aparelho.
 
-Limitações conhecidas: **nada disto foi testado no tablet nem no carro.** O aviso de colisão foi medido com vídeos públicos de outra câmera; com a A200 os números serão outros. O atraso da câmera limita o aviso em velocidade alta, e ele ainda é fraco para pedestres acima de 30 km/h e em curvas fechadas. A voz precisa de uma voz em português instalada no aparelho.
+Limitações conhecidas: **esta versão passou num Android emulado, com uma câmera de mentira; no tablet e no carro ela ainda não foi testada.** O aviso de colisão foi medido com vídeos públicos de outra câmera; com a A200 os números serão outros. O atraso da câmera limita o aviso em velocidade alta, e ele ainda é fraco para pedestres acima de 30 km/h e em curvas fechadas. A voz precisa de uma voz em português instalada no aparelho.
 
 ## DashLive 1.14.0
 
