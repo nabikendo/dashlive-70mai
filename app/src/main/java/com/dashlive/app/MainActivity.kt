@@ -151,29 +151,32 @@ class MainActivity : AppCompatActivity() {
             if (!roadMode && !adasOn) return
             if (roadMode) {
                 if (SystemClock.elapsedRealtime() - dayCheckedAt > 60_000) updateDay()
-                // rua + limite de velocidade (aviso quando passa do limite)
-                val limit = b.road3d.speedLimitKmh
+                // rua + limite de velocidade (aviso quando passa do limite); anda no mapa aqui também, e não
+                // só na cena 3D: no estilo "sobre o vídeo" o 3D está parado e o limite ficava velho
                 val speed = b.roadView.speedKmh
+                roadMap.advance(speed)
+                val street = roadMap.route.info
+                val limit = street?.limitKmh
                 val stopAhead = roadDetector?.stopSignSeenAt?.let { it > 0 && SystemClock.elapsedRealtime() - it < 2000 } == true
                 val hot = if (thermalLevel() >= 3) "aparelho quente, detecção reduzida • " else ""
                 // ordem de importância (o fim é cortado com "…" se não couber): avisos, o que vem à frente, a rua
                 val base = listOfNotNull(
                     hot.removeSuffix(" • ").takeIf { it.isNotBlank() },
                     if (stopAhead) "PARE à frente" else null,
-                    b.road3d.aheadInfo,
-                    b.road3d.streetInfo ?: mapState,
+                    street?.aheadText,
+                    street?.streetText ?: roadMap.status,
                 ).joinToString(" • ")
                 // avisos sonoros: passou do limite (um bipe) e radar que se aproxima (dois bipes)
                 val nowMs = SystemClock.elapsedRealtime()
                 if (speedAlarm.update(nowMs, speed, limit)) adas?.playSpeedAlert(radar = false)
-                if (radarAlarm.update(b.road3d.nearestRadarM)) adas?.playSpeedAlert(radar = true)
+                if (radarAlarm.update(street?.radarM)) adas?.playSpeedAlert(radar = true)
                 b.roadView.mapStatus = when {
                     limit == null -> base
                     speed != null && speed > limit + 3 -> listOf("ACIMA DE $limit km/h", base).filter { it.isNotBlank() }.joinToString(" • ")
                     else -> listOf("limite $limit km/h", base).filter { it.isNotBlank() }.joinToString(" • ")
                 }
                 // teste: o carro "anda sozinho" pela rua do mapa; pede mais mapa quando sai da área
-                if (roadDemo && routeSim == null && SystemClock.uptimeMillis() % 3000 < 90) b.road3d.carLatLon()?.let { feedMap(it.first, it.second) }
+                if (roadDemo && routeSim == null && SystemClock.uptimeMillis() % 3000 < 90) roadMap.route.carLatLon()?.let { roadMap.feed(it.first, it.second) }
                 // sem posição nova há 4 s (túnel, garagem): não mostra velocidade velha
                 // (na rota de teste a velocidade vem da rota, não do GPS)
                 if (gpsOn && !obdFresh && !fakeMap && !replaying && SystemClock.elapsedRealtime() - lastFixAt > 4000) b.roadView.speedKmh = null
@@ -351,13 +354,19 @@ class MainActivity : AppCompatActivity() {
         phoneCamMode = (BuildConfig.DEBUG && intent.getBooleanExtra("phoneCam", false)) || prefs.getBoolean("phoneCamTest", false)
         if (phoneCamMode) useNative = true // o detector e o vídeo andam pelo caminho nativo
         roadDemo = BuildConfig.DEBUG && intent.getBooleanExtra("roadDemo", false)
+        roadMap = RoadMap(
+            load = { lat, lon -> OsmClient.load(this, cm, lat, lon) },
+            post = { runOnUiThread(it) },
+            nanos = { SystemClock.uptimeMillis() * 1_000_000L },
+        )
+        b.road3d.route = roadMap.route
         // teste da rua do mapa sem sair do lugar: --ef mapLat -23.56 --ef mapLon -46.65 --ef mapBearing 310
         fakeMap = roadDemo && intent.hasExtra("mapLat")
         if (fakeMap) {
             val la = intent.getFloatExtra("mapLat", 0f).toDouble()
             val lo = intent.getFloatExtra("mapLon", 0f).toDouble()
-            b.road3d.onLocation(la, lo, intent.getFloatExtra("mapBearing", 0f))
-            feedMap(la, lo)
+            roadMap.route.simulated = true
+            roadMap.onLocation(la, lo, intent.getFloatExtra("mapBearing", 0f))
         }
         // rota de teste (só build de teste): anda pelo rota.geojson a 60 km/h, com o mapa baixado
         // adb push rota.geojson /sdcard/Android/data/com.dashlive.app.debug/files/rota.geojson
@@ -476,6 +485,7 @@ class MainActivity : AppCompatActivity() {
         stopSpeed()
         stopObd()
         b.road3d.stop()
+        roadMap.route.pause() // na volta, rua e limite só valem com uma posição nova
         wifiCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         wifiCallback = null
         cm.bindProcessToNetwork(null)
@@ -1365,7 +1375,7 @@ class MainActivity : AppCompatActivity() {
             } else null
         }, onChanged = {
             // a Estrada pede a rua de novo (agora do mapa guardado)
-            mapLat = Double.NaN; mapLon = Double.NaN; mapTriedAt = 0L
+            roadMap.reload()
         }).show()
     }
 
@@ -1577,42 +1587,10 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- rua real (OpenStreetMap)
 
-    private var mapLat = Double.NaN
-    private var mapLon = Double.NaN
-    private var mapFetching = false
-    private var mapTriedAt = 0L
-    /** Situação do mapa para o painel quando ainda não há rua encaixada. */
-    private var mapState: String? = null
+    /** Rua, limite e o que vem à frente (criado no onCreate). */
+    private lateinit var roadMap: RoadMap
     /** Teste com posição de mentira (o GPS de verdade é ignorado). */
     private var fakeMap = false
-
-    /**
-     * Pede as ruas em volta quando o carro sai da área já baixada (raio de 450 m; pede de novo a
-     * 250 m do centro). No máximo uma consulta a cada 15 s.
-     */
-    private fun feedMap(lat: Double, lon: Double) {
-        if (mapFetching) return
-        if (!mapLat.isNaN()) {
-            val d = FloatArray(1)
-            Location.distanceBetween(mapLat, mapLon, lat, lon, d)
-            if (d[0] < 250f) return
-        }
-        if (SystemClock.elapsedRealtime() - mapTriedAt < 15_000) return
-        mapTriedAt = SystemClock.elapsedRealtime()
-        mapFetching = true
-        if (mapLat.isNaN()) mapState = "baixando o mapa…"
-        Thread {
-            val r = runCatching { OsmClient.load(this, cm, lat, lon) }
-            runOnUiThread {
-                mapFetching = false
-                r.onSuccess { (map, online) ->
-                    mapLat = lat; mapLon = lon
-                    mapState = if (online) "mapa ok" else "mapa guardado"
-                    b.road3d.setMap(map)
-                }.onFailure { mapState = "mapa: ${it.message}" }
-            }
-        }.start()
-    }
 
     /** Estrada ligada no estilo "cena": mostra o 3D por baixo do painel do RoadView. */
     private fun updateRoad3d() {
@@ -1679,8 +1657,7 @@ class MainActivity : AppCompatActivity() {
             val sim = routeSim ?: return
             val metres = (SystemClock.elapsedRealtime() - routeStartAt) / 1000.0 * RouteSim.SPEED_KMH / 3.6
             val p = sim.at(metres)
-            b.road3d.onLocation(p.lat, p.lon, p.bearing)
-            feedMap(p.lat, p.lon)
+            roadMap.onLocation(p.lat, p.lon, p.bearing)
             egoKmh = RouteSim.SPEED_KMH.toFloat(); egoAt = SystemClock.elapsedRealtime()
             if (roadMode) b.roadView.speedKmh = RouteSim.SPEED_KMH.toFloat()
             handler.postDelayed(this, 500)
@@ -1757,8 +1734,7 @@ class MainActivity : AppCompatActivity() {
             if (bearing != null && !replaying) lastBearing = bearing
             // na reprodução a posição vem da viagem gravada, não do GPS
             if (!fakeMap && !replaying) {
-                b.road3d.onLocation(loc.latitude, loc.longitude, bearing ?: lastBearing)
-                feedMap(loc.latitude, loc.longitude)
+                roadMap.onLocation(loc.latitude, loc.longitude, bearing ?: lastBearing)
             }
             // velocidade limpa: parado (ou com erro maior que o valor) vira 0, sem bipe de limite à toa
             val accS = if (loc.hasSpeedAccuracy()) loc.speedAccuracyMetersPerSecond else null
@@ -1837,8 +1813,7 @@ class MainActivity : AppCompatActivity() {
             if (p == null) { stopReplay(); toast("Fim da viagem gravada"); return }
             // rumo gravado (só existe andando); parado, fica o último
             p.bearing?.let { lastBearing = it }
-            b.road3d.onLocation(p.lat, p.lon, p.bearing ?: lastBearing)
-            feedMap(p.lat, p.lon)
+            roadMap.onLocation(p.lat, p.lon, p.bearing ?: lastBearing)
             p.speedKmh?.let { b.roadView.speedKmh = it; egoKmh = it; egoAt = SystemClock.elapsedRealtime() }
             handler.postDelayed(this, 250)
         }

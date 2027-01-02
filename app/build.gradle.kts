@@ -72,7 +72,8 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            it.maxHeapSize = "3g"
+            it.maxHeapSize = "2g"
+            it.maxParallelForks = 3 // as telas (Robolectric) são lentas: as classes rodam em paralelo
             it.systemProperty("robolectric.createActivityContexts", "true")
             it.systemProperty("dashlive.telas", layout.buildDirectory.dir("telas").get().asFile.path)
         }

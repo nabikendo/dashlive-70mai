@@ -77,10 +77,12 @@ internal class MainScreen(
 
     fun close() { controller.pause().stop().destroy() }
 
+    /** O serviço de localização da tela: cada contexto tem o seu aqui, e o app pede o GPS ao da Activity. */
+    private val location get() = activity.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+
     /** Uma posição do GPS, entregue como o Android entrega (só chega se o app pediu o GPS). */
     fun gps(lat: Double, lon: Double, kmh: Float, bearing: Float? = null) {
-        val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        shadowOf(lm).simulateLocation(Location(LocationManager.GPS_PROVIDER).apply {
+        shadowOf(location).simulateLocation(Location(LocationManager.GPS_PROVIDER).apply {
             latitude = lat; longitude = lon; speed = kmh / 3.6f; accuracy = 5f
             time = System.currentTimeMillis()
             elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
@@ -91,10 +93,7 @@ internal class MainScreen(
 
     /** O app está recebendo o GPS agora? */
     val gpsRequested: Boolean
-        get() {
-            val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            return shadowOf(lm).getLocationRequests(LocationManager.GPS_PROVIDER).isNotEmpty()
-        }
+        get() = shadowOf(location).getLocationRequests(LocationManager.GPS_PROVIDER).isNotEmpty()
 
     /** Último diálogo aberto e ainda na tela. */
     val dialog: Dialog? get() = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }

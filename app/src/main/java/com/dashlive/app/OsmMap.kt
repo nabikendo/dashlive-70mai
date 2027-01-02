@@ -243,18 +243,19 @@ class OsmMap(
     class Ahead(val dist: Float, val kind: PointKind)
 
     /**
-     * Primeira mudança de rumo de pelo menos [minDeg] no trecho à frente (até [within] m), comparando
-     * o rumo a cada [step] m com o rumo do carro. Pega curvas suaves e as de cruzamento.
+     * Primeira mudança de rumo de pelo menos [minDeg] à frente do carro (até [within] m), comparando o
+     * rumo a cada [step] m com o rumo do carro. Pega curvas suaves e as de cruzamento. [from] = onde o
+     * carro está no trecho: a distância devolvida é a partir dele.
      */
-    fun nextTurn(c: Corridor, minDeg: Float = 30f, within: Float = 250f, step: Float = 5f): Turn? {
+    fun nextTurn(c: Corridor, minDeg: Float = 30f, within: Float = 250f, step: Float = 5f, from: Float = 0f): Turn? {
         val out = FloatArray(3)
-        c.at(0f, out)
+        c.at(from, out)
         val h0 = out[2]
         val minRad = Math.toRadians(minDeg.toDouble()).toFloat()
-        val lim = minOf(within, c.end)
+        val lim = minOf(within, c.end - from)
         var d = step
         while (d <= lim) {
-            c.at(d, out)
+            c.at(from + d, out)
             val diff = signedAngle(out[2], h0)
             if (abs(diff) >= minRad) return Turn(d, diff > 0, abs(diff) * 180f / PI.toFloat())
             d += step
@@ -262,32 +263,37 @@ class OsmMap(
         return null
     }
 
-    /** Pontos do mapa (lombada, semáforo, radar, ...) à frente, a até [off] m da rota, em ordem. */
-    fun nextPoints(c: Corridor, within: Float = 300f, off: Float = 12f): List<Ahead> {
+    /**
+     * Pontos do mapa (lombada, semáforo, radar, ...) à frente, a até [off] m da rota, em ordem.
+     * [from] = onde o carro está no trecho: as distâncias são a partir dele.
+     */
+    fun nextPoints(c: Corridor, within: Float = 300f, off: Float = 12f, from: Float = 0f): List<Ahead> {
         val res = ArrayList<Ahead>()
         for (p in points) {
             val (s, d) = c.project(p.x, p.y)
-            if (s > 0f && s <= within && d <= off) res += Ahead(s, p.kind)
+            if (s > from && s - from <= within && d <= off) res += Ahead(s - from, p.kind)
         }
         return res.sortedBy { it.dist }
     }
 
     /** Frase curta do que vem à frente (curva, radar, semáforo, lombada), ou null se não há nada. */
-    fun describeAhead(c: Corridor): String? {
-        val parts = ArrayList<String>()
-        nextTurn(c)?.let { parts += "curva à ${if (it.right) "direita" else "esquerda"} em ${it.dist.roundToInt()} m" }
-        val pts = nextPoints(c)
-        // radares: quantos há à frente e a que distância está o próximo
-        val radars = pts.filter { it.kind == PointKind.RADAR }
-        if (radars.size == 1) parts += "radar em ${radars[0].dist.roundToInt()} m"
-        else if (radars.size > 1) parts += "${radars.size} radares, o próximo em ${radars[0].dist.roundToInt()} m"
-        for ((kind, name) in listOf(PointKind.SIGNAL to "semáforo", PointKind.BUMP to "lombada")) {
-            pts.firstOrNull { it.kind == kind }?.let { parts += "$name em ${it.dist.roundToInt()} m" }
-        }
-        return if (parts.isEmpty()) null else parts.joinToString(" • ")
-    }
+    fun describeAhead(c: Corridor, from: Float = 0f): String? = describe(nextTurn(c, from = from), nextPoints(c, from = from))
 
     companion object {
+        /** Frase curta do que vem à frente, a partir da próxima curva e dos pontos; null se não há nada. */
+        fun describe(turn: Turn?, pts: List<Ahead>): String? {
+            val parts = ArrayList<String>()
+            turn?.let { parts += "curva à ${if (it.right) "direita" else "esquerda"} em ${it.dist.roundToInt()} m" }
+            // radares: quantos há à frente e a que distância está o próximo
+            val radars = pts.filter { it.kind == PointKind.RADAR }
+            if (radars.size == 1) parts += "radar em ${radars[0].dist.roundToInt()} m"
+            else if (radars.size > 1) parts += "${radars.size} radares, o próximo em ${radars[0].dist.roundToInt()} m"
+            for ((kind, name) in listOf(PointKind.SIGNAL to "semáforo", PointKind.BUMP to "lombada")) {
+                pts.firstOrNull { it.kind == kind }?.let { parts += "$name em ${it.dist.roundToInt()} m" }
+            }
+            return if (parts.isEmpty()) null else parts.joinToString(" • ")
+        }
+
         const val M_PER_DEG_LAT = 110_540.0
         const val M_PER_DEG_LON = 111_320.0
 
