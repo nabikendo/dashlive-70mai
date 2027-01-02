@@ -113,6 +113,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
     /** Chamado quando o usuário troca o estilo pelo botão desenhado na tela. */
     var onStyleChange: ((Style) -> Unit)? = null
     /** Quanto subir o botão de estilo (px); em tela cheia o botão "sair" ocupa o canto de baixo. */
+    /** Quanto o HUD sobe para não ficar atrás da barra de baixo (ou do botão de sair da tela cheia). */
     var toggleLift = 0f
         set(v) { field = v; invalidate() }
     /** Velocidade do GPS em km/h; null = sem GPS. */
@@ -790,7 +791,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
 
             // legenda discreta embaixo à esquerda
             p.textSize = 12f * dp
-            cv.drawText("Simulação • posições estimadas • $fps det/s", left, h - 22f * dp, p)
+            cv.drawText("Simulação • posições estimadas • $fps det/s", left, h - 22f * dp - toggleLift, p)
         }
 
         // botão para trocar o estilo, embaixo à direita
@@ -824,7 +825,8 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         val cw = 230f * dp
         val ch = 92f * dp
         val x0 = 16f * dp
-        val y1 = h - 14f * dp
+        // acima da barra de baixo do layout novo (toggleLift); em tela cheia, acima do botão de sair
+        val y1 = h - 14f * dp - toggleLift
         rect.set(x0, y1 - ch, x0 + cw, y1)
         p.style = Paint.Style.FILL
         p.color = 0xB8121519.toInt()
