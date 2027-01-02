@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         look.hideSystemBars(b.root)
         setUpCamera()
         captures = Captures(this, video, handler, ::toast)
-        floating = FloatingWindow(this, prefs, b.videoCard, size = { video.width to video.height }, toast = ::toast, onSave = captures::clip)
+        floating = FloatingWindow(this, prefs, b.videoCard, handler, size = { video.width to video.height }, toast = ::toast, onSave = captures::clip)
         road = RoadScreen(
             this, b, prefs, handler, config, source, video, lens, cm, ::toast,
             onChanged = ::onRoadChanged, onDay = ::applyBrightness, onBrake = { captures.onBrake() }, noInternet = ::noInternet,

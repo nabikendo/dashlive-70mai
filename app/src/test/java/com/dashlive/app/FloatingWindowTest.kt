@@ -3,7 +3,9 @@ package com.dashlive.app
 import android.app.AlertDialog
 import android.app.PictureInPictureParams
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.util.Rational
+import android.view.Display
 import android.view.View
 import android.widget.TextView
 import com.dashlive.app.adas.AdasState
@@ -21,6 +23,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDisplayManager
 import org.robolectric.util.ReflectionHelpers
 
 /** A câmera numa janela pequena por cima de outro app: o que some, o que continua e a volta. */
@@ -191,6 +194,99 @@ class FloatingWindowTest {
         assertNotNull(s.dialog)
         assertEquals("", (s.dialog as androidx.appcompat.app.AlertDialog).getButton(AlertDialog.BUTTON_NEUTRAL)?.text?.toString().orEmpty())
         s.close()
+    }
+
+    // ---- no Android 17 a janela pode abrir fora da tela (o app deitado e a tela inicial em pé)
+
+    private val inside = Rect(241, 711, 518, 867) to Rect(0, 0, 540, 1170)
+    private val outside = Rect(871, 711, 1148, 867) to Rect(0, 0, 540, 1170)
+    /** Encostada na borda da tela deitada: só uma tira aparece. */
+    private val tucked = Rect(1125, 362, 1402, 518) to Rect(0, 0, 1170, 540)
+    private val MainScreen.ratio: Rational get() = params!!.aspectRatio!!
+    private val Rational.more get() = Rational(1778, 1000).also { assertEquals(Rational(1777, 1000), this) }
+
+    /** A janela aberta, com a proporção que o app pediu. */
+    private fun MainScreen.open(place: Pair<Rect, Rect>): Rational {
+        tap(R.id.btnFloat)
+        val asked = ratio
+        activity.floating.place = { place }
+        toWindow()
+        return asked
+    }
+
+    /** A tela gira com a janela aberta. */
+    private fun MainScreen.turn(place: Pair<Rect, Rect>, side: String) {
+        activity.floating.place = { place }
+        resize(WINDOW.replace("land", side))
+        advance(4000)
+    }
+
+    @Test fun janelaForaDaTelaVolta() {
+        val s = MainScreen()
+        val asked = s.open(outside)
+        val hint = ReflectionHelpers.callInstanceMethod<Rect>(s.params!!, "getSourceRectHint")
+        s.advance(600)
+        // um milésimo a mais faz o Android refazer a conta do lugar; o resto do pedido é o mesmo
+        assertEquals(asked.more, s.ratio)
+        assertEquals("Salvar 30 s", s.params!!.actions.single().title)
+        assertEquals(hint, ReflectionHelpers.callInstanceMethod<Rect>(s.params!!, "getSourceRectHint"))
+        s.activity.floating.place = { inside }
+        s.advance(5000)
+        assertEquals("mexeu na janela que já estava no lugar", asked.more, s.ratio)
+        s.toFull()
+        s.tap(R.id.btnFloat)
+        assertEquals("a próxima janela começa do zero", asked, s.ratio)
+        s.close()
+    }
+
+    @Test fun tentaDeNovoSeElaContinuarFora() {
+        val s = MainScreen()
+        val asked = s.open(outside)
+        val seen = mutableListOf(s.ratio)
+        repeat(60) { s.advance(100); if (s.ratio != seen.last()) seen += s.ratio }
+        // três vezes, sempre com uma proporção diferente da anterior (a igual o Android ignora), e para
+        assertEquals(listOf(asked, asked.more, asked, asked.more), seen)
+        s.close()
+    }
+
+    @Test fun janelaNaTelaFicaOndeEsta() {
+        val s = MainScreen()
+        val asked = s.open(inside)
+        s.advance(5000)
+        assertEquals(asked, s.ratio)
+        // a pessoa a encostou na borda e girou o aparelho: é onde ela quer
+        s.turn(tucked, "port")
+        assertEquals(asked, s.ratio)
+        s.close()
+    }
+
+    /** Depois de abrir fora da tela, o Android passa a guardar a janela na borda a cada giro: o Waze deitado, por exemplo. */
+    @Test fun depoisDoDefeitoVoltaTambemQuandoATelaGira() {
+        val s = MainScreen()
+        val asked = s.open(outside)
+        s.advance(600)
+        s.activity.floating.place = { inside }
+        s.advance(5000)
+        assertEquals(asked.more, s.ratio)
+        s.turn(tucked, "port")
+        assertEquals("ficou só uma tira na borda", asked, s.ratio)
+        // a taxa da tela muda, mas ela não gira: nada a fazer
+        s.activity.floating.place = { inside }
+        s.advance(5000)
+        s.activity.floating.place = { tucked }
+        ShadowDisplayManager.changeDisplay(Display.DEFAULT_DISPLAY, "+h140dp")
+        s.advance(5000)
+        assertEquals(asked, s.ratio)
+        s.close()
+    }
+
+    @Test fun quantoDaJanelaFicaEscondido() {
+        val screen = Rect(0, 0, 540, 1170)
+        assertEquals(0f, FloatingWindow.hidden(inside.first, screen), 0.001f)
+        assertEquals(1f, FloatingWindow.hidden(outside.first, screen), 0.001f)
+        assertEquals(0.5f, FloatingWindow.hidden(Rect(440, 0, 640, 100), screen), 0.001f)
+        assertEquals(0.84f, FloatingWindow.hidden(tucked.first, tucked.second), 0.01f)
+        assertEquals("ainda sem tamanho", 0f, FloatingWindow.hidden(Rect(), screen), 0f)
     }
 
     /** À noite, na Estrada, a tela baixa; na janela isso escureceria também o Waze. */
