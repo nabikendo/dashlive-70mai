@@ -13,12 +13,10 @@ import android.content.pm.PackageManager
 import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.drawable.Icon
-import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.util.Log
 import android.util.Rational
-import android.view.Display
 import android.view.View
 import androidx.core.content.ContextCompat
 
@@ -49,21 +47,8 @@ internal class FloatingWindow(
 
     /** Onde a janela está e o tamanho da tela de agora. */
     internal var place: () -> Pair<Rect, Rect> = ::where
-    private val displays = a.getSystemService(DisplayManager::class.java)
-    private val turned = object : DisplayManager.DisplayListener {
-        // chega também quando muda a taxa da tela; e a pessoa pode ter encostado a janela na borda de propósito
-        override fun onDisplayChanged(id: Int) {
-            if (rotation != lastRotation && wasOut) watch()
-            lastRotation = rotation
-        }
-        override fun onDisplayAdded(id: Int) = Unit
-        override fun onDisplayRemoved(id: Int) = Unit
-    }
-    private val look = Runnable { bringBack() }
-    /** A janela já foi parar fora da tela desde que abriu: o Android passa a guardá-la na borda a cada giro. */
-    private var wasOut = false
-    private val rotation get() = displays.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: 0
-    private var lastRotation = 0
+    private val look = Runnable(::checkPlace)
+    private var looks = 0
     /** Um milésimo a mais na proporção: 0 ou 1. */
     private var nudge = 0
     private var hint = Rect()
@@ -82,39 +67,39 @@ internal class FloatingWindow(
     fun onChanged(on: Boolean) {
         if (on && !listening) {
             ContextCompat.registerReceiver(a, saver, IntentFilter(SAVE), ContextCompat.RECEIVER_NOT_EXPORTED)
-            displays.registerDisplayListener(turned, handler)
-            lastRotation = rotation
-            watch()
+            looks = 0
+            handler.postDelayed(look, LOOK_MS)
         }
         if (!on && listening) {
             a.unregisterReceiver(saver)
-            displays.unregisterDisplayListener(turned)
             handler.removeCallbacks(look)
-            wasOut = false
             nudge = 0
         }
         listening = on
     }
 
-    /** Confere o lugar da janela algumas vezes: o Android ainda a move depois de avisar que ela abriu. */
-    private fun watch() {
-        handler.removeCallbacks(look)
-        for (t in LOOKS_MS) handler.postDelayed(look, t)
-    }
-
     /**
-     * O app fica sempre deitado. Se o que está atrás dele fica em pé (a tela inicial do celular, o Waze), a tela gira
-     * enquanto a janela abre, e o Android 17 a deixa no lugar que ela teria na tela deitada: fora da tela em pé, onde
-     * ninguém a alcança. Ele refaz a conta, com a tela de agora, quando a proporção muda; um milésimo não se vê.
+     * Confere onde a janela foi parar: o Android ainda a move um pouco depois de avisar que ela abriu.
+     *
+     * O app fica sempre deitado. No Android 17, se atrás dele há uma tela transparente que fica em pé, a tela gira no
+     * meio da abertura e a janela vai para o lugar que teria na tela deitada: fora da tela, onde ninguém a alcança.
+     * O Android refaz a conta quando a proporção muda (um milésimo não se vê), mas aí a deixa encostada na borda, com
+     * um pedaço à vista, e só o toque da pessoa a solta.
      */
-    private fun bringBack() {
+    private fun checkPlace() {
         if (!a.isInPictureInPictureMode) return
         val (window, screen) = place()
-        if (hidden(window, screen) < 0.5f) return
-        wasOut = true
-        nudge = 1 - nudge
-        Log.i("DashLive", "janela fora da tela ($window em $screen): puxando de volta")
-        runCatching { a.setPictureInPictureParams(params()) }
+        val out = hidden(window, screen)
+        if (out > 0.5f) Log.i("DashLive", "janela com ${(out * 100).toInt()}% fora da tela: $window em $screen")
+        if (++looks == LOOKS) {
+            if (out > 0.5f) toast("A janela ficou encostada na borda da tela. Toque nela para puxar.")
+            return
+        }
+        if (out > 0.95f) {
+            nudge = 1 - nudge
+            runCatching { a.setPictureInPictureParams(params()) }
+        }
+        handler.postDelayed(look, LOOK_MS)
     }
 
     private fun where(): Pair<Rect, Rect> {
@@ -166,7 +151,8 @@ internal class FloatingWindow(
         /** Ajuste: abrir a janela sozinha ao sair do app (Android 12+). */
         const val ON_LEAVE = "pipOnLeave"
         private const val SAVE = "com.dashlive.app.SAVE_CLIP"
-        private val LOOKS_MS = longArrayOf(600, 1500, 3000)
+        private const val LOOK_MS = 800L
+        private const val LOOKS = 3
 
         /** Quanto da janela ninguém vê: 0 = está toda na tela, 1 = está toda fora. */
         internal fun hidden(window: Rect, screen: Rect): Float {

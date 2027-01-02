@@ -5,7 +5,6 @@ import android.app.PictureInPictureParams
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.util.Rational
-import android.view.Display
 import android.view.View
 import android.widget.TextView
 import com.dashlive.app.adas.AdasState
@@ -23,7 +22,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowDisplayManager
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 
 /** A câmera numa janela pequena por cima de outro app: o que some, o que continua e a volta. */
@@ -196,12 +195,12 @@ class FloatingWindowTest {
         s.close()
     }
 
-    // ---- no Android 17 a janela pode abrir fora da tela (o app deitado e a tela inicial em pé)
+    // ---- no Android 17 a janela pode abrir fora da tela (medidas de um celular emulado, 540×1170)
 
-    private val inside = Rect(241, 711, 518, 867) to Rect(0, 0, 540, 1170)
-    private val outside = Rect(871, 711, 1148, 867) to Rect(0, 0, 540, 1170)
-    /** Encostada na borda da tela deitada: só uma tira aparece. */
-    private val tucked = Rect(1125, 362, 1402, 518) to Rect(0, 0, 1170, 540)
+    private val outside = Rect(871, 980, 1148, 1136) to Rect(0, 0, 540, 1170)
+    /** Encostada na borda pelo Android: só uma tira aparece. */
+    private val tucked = Rect(495, 984, 785, 1148) to Rect(0, 0, 540, 1170)
+    private val inside = Rect(248, 996, 518, 1148) to Rect(0, 0, 540, 1170)
     private val MainScreen.ratio: Rational get() = params!!.aspectRatio!!
     private val Rational.more get() = Rational(1778, 1000).also { assertEquals(Rational(1777, 1000), this) }
 
@@ -210,32 +209,29 @@ class FloatingWindowTest {
         tap(R.id.btnFloat)
         val asked = ratio
         activity.floating.place = { place }
+        ShadowToast.reset()
         toWindow()
         return asked
     }
 
-    /** A tela gira com a janela aberta. */
-    private fun MainScreen.turn(place: Pair<Rect, Rect>, side: String) {
-        activity.floating.place = { place }
-        resize(WINDOW.replace("land", side))
-        advance(4000)
-    }
-
-    @Test fun janelaForaDaTelaVolta() {
+    @Test fun janelaForaDaTelaVaiParaABordaEOAppDizOQueFazer() {
         val s = MainScreen()
         val asked = s.open(outside)
         val hint = ReflectionHelpers.callInstanceMethod<Rect>(s.params!!, "getSourceRectHint")
-        s.advance(600)
+        s.advance(800)
         // um milésimo a mais faz o Android refazer a conta do lugar; o resto do pedido é o mesmo
         assertEquals(asked.more, s.ratio)
         assertEquals("Salvar 30 s", s.params!!.actions.single().title)
         assertEquals(hint, ReflectionHelpers.callInstanceMethod<Rect>(s.params!!, "getSourceRectHint"))
-        s.activity.floating.place = { inside }
+        s.activity.floating.place = { tucked }
         s.advance(5000)
-        assertEquals("mexeu na janela que já estava no lugar", asked.more, s.ratio)
+        assertEquals("na borda já dá para tocar nela", asked.more, s.ratio)
+        assertEquals("A janela ficou encostada na borda da tela. Toque nela para puxar.", ShadowToast.getTextOfLatestToast())
+        assertEquals(1, ShadowToast.shownToastCount())
         s.toFull()
-        s.tap(R.id.btnFloat)
-        assertEquals("a próxima janela começa do zero", asked, s.ratio)
+        assertEquals("a próxima janela começa do zero", asked, s.open(tucked))
+        s.advance(5000)
+        assertEquals("e o recado vem de novo", 1, ShadowToast.shownToastCount())
         s.close()
     }
 
@@ -244,8 +240,8 @@ class FloatingWindowTest {
         val asked = s.open(outside)
         val seen = mutableListOf(s.ratio)
         repeat(60) { s.advance(100); if (s.ratio != seen.last()) seen += s.ratio }
-        // três vezes, sempre com uma proporção diferente da anterior (a igual o Android ignora), e para
-        assertEquals(listOf(asked, asked.more, asked, asked.more), seen)
+        // sempre com uma proporção diferente da anterior (a igual o Android ignora), e para
+        assertEquals(listOf(asked, asked.more, asked), seen)
         s.close()
     }
 
@@ -253,30 +249,28 @@ class FloatingWindowTest {
         val s = MainScreen()
         val asked = s.open(inside)
         s.advance(5000)
+        // mais tarde a pessoa a encosta na borda: é onde ela quer
+        s.activity.floating.place = { tucked }
+        s.advance(60_000)
         assertEquals(asked, s.ratio)
-        // a pessoa a encostou na borda e girou o aparelho: é onde ela quer
-        s.turn(tucked, "port")
-        assertEquals(asked, s.ratio)
+        assertEquals(0, ShadowToast.shownToastCount())
         s.close()
     }
 
-    /** Depois de abrir fora da tela, o Android passa a guardar a janela na borda a cada giro: o Waze deitado, por exemplo. */
-    @Test fun depoisDoDefeitoVoltaTambemQuandoATelaGira() {
+    @Test fun fecharEReabrirEmSeguidaRecomecaAConta() {
         val s = MainScreen()
+        s.open(tucked)
+        s.advance(1000)
+        s.toFull()
+        s.advance(100)
         val asked = s.open(outside)
-        s.advance(600)
-        s.activity.floating.place = { inside }
-        s.advance(5000)
+        s.advance(500)  // abrir já levou 200 ms
+        assertEquals("sobrou uma conferência da janela anterior", asked, s.ratio)
+        s.advance(200)
         assertEquals(asked.more, s.ratio)
-        s.turn(tucked, "port")
-        assertEquals("ficou só uma tira na borda", asked, s.ratio)
-        // a taxa da tela muda, mas ela não gira: nada a fazer
-        s.activity.floating.place = { inside }
+        s.toFull()
         s.advance(5000)
-        s.activity.floating.place = { tucked }
-        ShadowDisplayManager.changeDisplay(Display.DEFAULT_DISPLAY, "+h140dp")
-        s.advance(5000)
-        assertEquals(asked, s.ratio)
+        assertEquals(0, ShadowToast.shownToastCount())
         s.close()
     }
 
@@ -285,7 +279,7 @@ class FloatingWindowTest {
         assertEquals(0f, FloatingWindow.hidden(inside.first, screen), 0.001f)
         assertEquals(1f, FloatingWindow.hidden(outside.first, screen), 0.001f)
         assertEquals(0.5f, FloatingWindow.hidden(Rect(440, 0, 640, 100), screen), 0.001f)
-        assertEquals(0.84f, FloatingWindow.hidden(tucked.first, tucked.second), 0.01f)
+        assertEquals(0.84f, FloatingWindow.hidden(tucked.first, screen), 0.01f)
         assertEquals("ainda sem tamanho", 0f, FloatingWindow.hidden(Rect(), screen), 0f)
     }
 

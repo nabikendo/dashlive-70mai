@@ -491,12 +491,15 @@ def part_janela():
     alone()
 
 
-def float_():
+def float_(name=None):
     """Abre a janela flutuante. Com a tela sempre mudando, às vezes o Android não diz o que está escrito nela."""
     for _ in range(3):
         if not pinned()[1] and find("btnChannel", 6) and tap("btnChannel") and find("Janela flutuante", 6):
             tap("Janela flutuante")
-            time.sleep(6)
+            time.sleep(2)
+            if name:
+                shot(name)  # o recado do app aparece 2,4 s depois de abrir
+            time.sleep(3)
         if pinned()[1]:
             return True
         sh("input keyevent KEYCODE_BACK")
@@ -506,9 +509,13 @@ def float_():
 
 
 def part_defeito():
-    """Atrás do app há uma tela transparente: o Android gira a tela no meio da abertura da janela (ver atras.sh)."""
+    """Atrás do app há uma tela transparente: no Android 17 a tela gira no meio da abertura da janela (ver atras.sh).
+
+    O Android guarda que a janela está encostada na borda até a pessoa tocar nela, mesmo que ela feche. Por isso cada
+    vez termina com esse toque: a seguinte começa do zero.
+    """
     print(adb("install", "-r", f"{HERE}/../../atras.apk").strip(), flush=True)
-    for apk, when, must in ((OLD, "antes da correção", False), (NEW, "com a correção", True)):
+    for apk, when in ((NEW, "com a correção"), (OLD, "antes da correção")):
         sh(f"pm uninstall {P}")
         print(adb("install", "-g", apk, t=300).strip(), flush=True)
         open_app()
@@ -516,34 +523,48 @@ def part_defeito():
         tap("Pular")
         tap("btnRoad")  # o vídeo é mais leve que a cena 3D
         live()
-        for i, how in enumerate(("fica", "fecha", "refeita e fecha", "fica")):
-            name, step = f"{'2' if must else '1'}_{i}{how[:3]}", f"{when}, {i + 1}ª vez ({how})"
+        for i, how in enumerate(("fica", "fecha", "refeita e fecha", "nada")):
+            name, step = f"{'2' if apk == NEW else '1'}_{i}{how[:3]}", f"{when}, {i + 1}ª vez ({how})"
             turn(None)
-            sh(f"am force-stop teste.atras; am start -W -n teste.atras/.{'Fica' if how == 'fica' else 'Fecha'}")
+            sh("am force-stop teste.atras")
+            if how != "nada":
+                sh(f"am start -W -n teste.atras/.{'Fica' if how == 'fica' else 'Fecha'}")
+            else:
+                sh("input keyevent KEYCODE_HOME")
             time.sleep(2)
             open_app()
             time.sleep(4)
             if "refeita" in how:
                 sh("am kill teste.atras")
             adb("logcat", "-b", "main", "-c")
-            if not float_():
-                check(not must, f"{step}: abre a janela")
+            if not float_(f"{name}_abrindo"):
+                check(apk == OLD, f"{step}: abre a janela")
                 continue
             seen = adb("logcat", "-d", "-s", "Atras", "DashLive")
-            print("  o app de trás:", *re.findall(r"Atras\s*: (.*)", seen), "|", *re.findall(r"janela fora da tela.*", seen), flush=True)
-            where(f"{name}_inicio", f"{step}, tela inicial", must)
+            print("  o app de trás:", *re.findall(r"Atras\s*: (.*)", seen), "|", *re.findall(r"(janela com .*)", seen), sep="\n    ", flush=True)
+            share, box, (w, h) = pinned()
+            shot(f"{name}_inicio")
+            info = f"{share:.0%} de {box} na tela {w, h}"
+            if apk == OLD:
+                print(" ", step, info, flush=True)
+            else:
+                check(share > 0.1, f"{step}: dá para alcançar a janela", info)
+            if share and share < 0.95:
+                sh(f"input tap {(max(box[0], 0) + min(box[2], w)) // 2} {(box[1] + box[3]) // 2}")
+                time.sleep(3)
+                where(f"{name}_tocada", f"{step}, depois do toque", apk == NEW)
             sh("am start -a android.intent.action.VIEW_DOWNLOADS")
             turn(1)
-            where(f"{name}_deitado", f"{step}, outro app deitado", must)
+            where(f"{name}_deitado", f"{step}, outro app deitado", apk == NEW)
             turn(0)
-            where(f"{name}_em_pe", f"{step}, outro app em pé", must)
-            print(" ", *re.findall(r"janela fora da tela.*", adb("logcat", "-d", "-s", "DashLive")), sep="\n  ", flush=True)
+            where(f"{name}_em_pe", f"{step}, outro app em pé", apk == NEW)
             open_app()
             time.sleep(5)
-            if must:
+            if apk == NEW:
                 check(pinned()[1] is None, f"{step}: volta à tela inteira")
                 alive(step)
-    alone()
+        if apk == NEW:
+            alone()
 
 
 def alone():

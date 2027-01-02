@@ -18,8 +18,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  montar:
+    name: montar o APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "9.9.4"
+      - run: |
+          curl -fsSL --retry 3 -o app/src/main/assets/efficientdet_lite0.tflite --create-dirs \
+            "https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/object_detection/android/lite-model_efficientdet_lite0_detection_metadata_1.tflite"
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          sed -i 's/abiFilters += listOf(.*)/abiFilters += listOf("x86_64")/' app/build.gradle.kts
+          gradle :app:assembleRelease --no-daemon > saida.txt 2>&1 || { tail -40 saida.txt; exit 1; }
+          cp app/build/outputs/apk/release/app-release.apk novo.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-novo
+          path: novo.apk
+
   usar:
     name: ${{ matrix.aparelho }}, ${{ matrix.parte }}, ${{ matrix.video }}${{ matrix.android && format(', {0}', matrix.android) }}
+    needs: montar
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -37,21 +65,22 @@ jobs:
       ANDROID: ${{ matrix.android || (matrix.aparelho == 'tablet' && 'android-34' || 'android-37.0') }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 5
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      # os APKs já montados na execução 53335221558 (o código do app é o mesmo)
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-novo
+      # a 1.14.0 e a 1.15.0-rc.1, já montadas
       - uses: actions/download-artifact@v4
         with:
           pattern: apk*
           merge-multiple: true
+          path: antigos
           run-id: 53335221558
           github-token: ${{ github.token }}
-      - run: git diff --quiet a9e386c HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties && .github/emulador/atras.sh atras.apk
+      - run: mv antigos/rc1.apk antigos/anterior.apk . && .github/emulador/atras.sh atras.apk
 
       - name: Aceleração, Android e vídeo
         run: |
