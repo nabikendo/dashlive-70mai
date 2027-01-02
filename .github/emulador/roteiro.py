@@ -95,9 +95,18 @@ def alive(step):
     crash = [x for x in adb("logcat", "-b", "crash", "-d").splitlines() if x and not x.startswith("---")]
     pid = sh(f"pidof {P}").strip()
     adb("logcat", "-b", "crash", "-c")
+    useful = [x for x in crash if re.search(r"FATAL|Fatal signal|Exception|Error|Caused by|\tat |Abort|Process:|  #\d\d ", x)]
     if crash:
-        print("\n".join(crash[:60]), flush=True)
+        print("\n".join((useful or crash)[:45]), flush=True)
     return check(bool(pid) and not crash, f"{step}: o app segue aberto, sem erro", f"pid {pid}")
+
+
+def finish():
+    for name, text in (("saidas", sh(f"dumpsys activity exit-info {P}")), ("memoria", sh(f"dumpsys meminfo {P}")), ("logcat", adb("logcat", "-d"))):
+        open(f"{OUT}/{name}.txt", "w").write(text)
+    camera_off()
+    print(f"\n{len(failures)} falhas", *failures, sep="\n- " if failures else "")
+    sys.exit(1 if failures else 0)
 
 
 def moving():
@@ -162,7 +171,8 @@ print(sh(f"dumpsys package {P} | grep -m1 versionName").strip())
 r = open_app()
 time.sleep(8)
 shot("02_abre")
-alive("abre")
+if not alive("abre"):
+    finish()  # o resto do roteiro não faz sentido
 print("tempo para abrir:", (re.search(r"TotalTime: (\d+)", r) or ["", "?"])[1], "ms")
 if check(bool(find("Novidades do DashLive")), "mostra as novidades, e não a introdução: os ajustes ficaram"):
     tap("Fechar")
@@ -289,9 +299,4 @@ time.sleep(5)
 shot("18_depois_dos_toques")
 alive("toques ao acaso")
 
-open(f"{OUT}/saidas.txt", "w").write(sh(f"dumpsys activity exit-info {P}"))
-open(f"{OUT}/memoria.txt", "w").write(sh(f"dumpsys meminfo {P}"))
-open(f"{OUT}/logcat.txt", "w").write(adb("logcat", "-d"))
-camera_off()
-print(f"\n{len(failures)} falhas", *failures, sep="\n- " if failures else "")
-sys.exit(1 if failures else 0)
+finish()
