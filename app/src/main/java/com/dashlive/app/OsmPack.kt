@@ -20,7 +20,7 @@ class OsmPack(
 ) {
 
     /** Dados do pacote (guardados em `<id>.meta.json`). [chunksDone] < [chunks] = incompleto. */
-    class Info(
+    data class Info(
         val id: String, val name: String,
         val s: Double, val w: Double, val n: Double, val e: Double,
         val ways: Int, val bytes: Long, val savedAt: Long,

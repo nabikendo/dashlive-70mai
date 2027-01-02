@@ -38,10 +38,29 @@ object CameraApi {
         return false
     }
 
-    /** Pede a lente do vídeo ao vivo. Devolve true se a câmera respondeu ResultCode 0. */
-    fun setLens(ip: String, rear: Boolean): Boolean = try {
-        val c = URL("http://$ip/cgi-bin/setwifistream.cgi?&-sensor=${if (rear) 1 else 0}")
-            .openConnection() as HttpURLConnection
+    /** Nome do Wi-Fi da câmera, pelo `getwifi.cgi` (responde sem pareamento); null se não deu para ler. */
+    fun wifiName(network: Network, ip: String): String? = try {
+        val c = network.openConnection(URL("http://$ip/cgi-bin/getwifi.cgi")) as HttpURLConnection
+        c.connectTimeout = 2000
+        c.readTimeout = 2500
+        val body = c.inputStream.bufferedReader().use { it.readText() } // tem a senha: não vai para o log
+        c.disconnect()
+        wifiNameIn(body)
+    } catch (e: Exception) {
+        null
+    }
+
+    /** O valor do primeiro campo que termina em "ssid", em JSON ou no formato antigo da HiSilicon (`var wifissid="…";`). */
+    fun wifiNameIn(body: String): String? =
+        Regex("""ssid"?\s*[:=]\s*"([^"]+)"""", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)
+
+    /**
+     * Pede a lente do vídeo ao vivo. Devolve true se a câmera respondeu ResultCode 0. [network] = o Wi-Fi
+     * da câmera: ao sair do app o processo é solto dele antes de o pedido sair.
+     */
+    fun setLens(ip: String, rear: Boolean, network: Network? = null): Boolean = try {
+        val url = URL("http://$ip/cgi-bin/setwifistream.cgi?&-sensor=${if (rear) 1 else 0}")
+        val c = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
         c.connectTimeout = 2000
         c.readTimeout = 2500
         val body = c.inputStream.bufferedReader().use { it.readText() }

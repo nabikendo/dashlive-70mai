@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: no backup do Google vão só os ajustes. Viagens, última posição (prefs "local"), mapas e
+     diagnóstico ficam no aparelho. Sem regra para a troca de aparelho (cabo/Wi-Fi), ali vai tudo. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="dashlive.xml" />
+    </cloud-backup>
+</data-extraction-rules>

@@ -8,6 +8,10 @@ package com.dashlive.app
 internal object SpeedLimit {
     private val re = Regex("""^\s*(\d{1,3})\s*(km/h|kmh|kph|mph)?\s*$""", RegexOption.IGNORE_CASE)
 
+    /** Limite da rua no sentido do carro: `maxspeed:forward`/`:backward` ganham da `maxspeed` geral. */
+    fun of(tags: Map<String, String>, reverse: Boolean): Int? =
+        parse(tags[if (reverse) "maxspeed:backward" else "maxspeed:forward"]) ?: parse(tags["maxspeed"])
+
     fun parse(raw: String?): Int? {
         if (raw.isNullOrBlank()) return null
         val m = re.find(raw) ?: return null

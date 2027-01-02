@@ -16,7 +16,6 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -27,32 +26,27 @@ import kotlin.math.sin
  * - [Style.VIDEO]: o vídeo ao vivo continua aparecendo e o caminho azul e os veículos destacados
  *   são desenhados por cima.
  *
- * As posições são ESTIMATIVAS: a distância vem da altura da base da caixa na imagem (chão plano)
- * e a pista desenhada é reta e fixa, não lida do vídeo.
+ * As posições são ESTIMATIVAS (ver [RoadTracker]) e são as mesmas do aviso de colisão; a pista desenhada é
+ * reta e fixa, não lida do vídeo.
  */
 class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : View(c, a) {
 
     enum class Style { SCENE, VIDEO }
 
-    /** Um objeto acompanhado entre quadros: posição no chão (x, z em metros) e caixa na imagem (0..1). */
-    private class Track(
-        val kind: Kind,
-        var tx: Float, var tz: Float, var x: Float, var z: Float,
-        var tl: Float, var tt: Float, var tr: Float, var tb: Float,
-        var l: Float, var t: Float, var r: Float, var b: Float,
-        var missed: Int = 0,
-    ) {
-        /** Número fixo enquanto o objeto existir (a cena 3D usa para manter o mesmo carro). */
-        val id = ++trackIds
-        /** Pisca deste veículo (experimental): âmbar oscilando no canto esquerdo/direito. */
-        val ambL = BlinkDetector()
-        val ambR = BlinkDetector()
-        var blinkL = false
-        var blinkR = false
-        /** Vindo de frente (faróis brancos): a cena 3D mostra o farol em vez da lanterna. */
-        var oncoming = false
-        /** Quantas vezes foi visto (confirma o objeto depois de algumas observações). */
-        var hits = 0
+    private val dp = resources.displayMetrics.density
+    internal val card = SpeedCard(dp)
+
+    /** O desenho de um objeto do [RoadTracker]: anda suave até onde ele está (x, z em metros; caixa de 0 a 1). */
+    private class Track(var o: Tracked) {
+        val id get() = o.id
+        val kind get() = o.kind
+        var x = o.lateralM; var z = o.distanceM
+        var l = o.l; var t = o.t; var r = o.r; var b = o.b
+        /** Para onde vai: a distância continua mudando entre uma passada do detector e outra. */
+        var tz = o.distanceM
+        var updatedAt = 0L
+        val blinkL get() = o.blinkL
+        val blinkR get() = o.blinkR
     }
 
     /**
@@ -72,28 +66,38 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         // distância mínima desenhada: um carro muito perto da base da imagem (câmera com outra
         // geometria, como a do celular) não pode virar um bloco colado na câmera
         val z = if (rearView) -it.z else maxOf(it.z, MIN_DRAW_Z)
-        Obj(it.id, it.kind, it.x, z, it.blinkL, it.blinkR, it.oncoming && !rearView)
+        Obj(it.id, it.kind, it.x, z, it.blinkL, it.blinkR, it.o.oncoming && !rearView)
     }
 
     /** A cena 3D (Road3DView) está desenhando a estrada por baixo: aqui só o painel por cima. */
     var scene3d = false
         set(v) { field = v; invalidate() }
-    /** Nome da rua do mapa (ou a situação do mapa), mostrado no cartão da cena 3D. */
-    var mapStatus: String? = null
+    /** A rua do mapa (ou a situação do mapa) e o que vem à frente: as duas linhas do cartão. */
+    var street: String? = null
+    var ahead: String? = null
+    /** Limite de velocidade da rua (km/h); null = o mapa não diz. */
+    var limitKmh: Int? by card::limitKmh
+    /** Passou do limite, com a folga. */
+    var overLimit: Boolean by card::over
+    /** Mostra a hora no cartão (em tela cheia a barra de baixo, com o relógio, some). */
+    var showClock = false
     /** O OBD2 está informando os faróis (sem isso a cena 3D deixa o farol baixo aceso). */
     var lightsKnown = false
 
     private val tracks = ArrayList<Track>()
-    /** Objetos vistos há pouco, ainda não confirmados: não aparecem até serem confirmados. */
-    private val pending = ArrayList<Track>()
+    /** Quantos objetos há na cena. */
+    internal val objects get() = tracks.size
+    private val gapMeter = GapMeter()
+    /** O carro da frente, em metros e segundos, como está no cartão. */
+    internal var gap: GapMeter.Gap? = null
+        private set
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val rect = RectF()
     /** Etiquetas de distância já desenhadas neste quadro (evita uma em cima da outra). */
     private val labelRects = ArrayList<RectF>()
-    private val toggleRect = RectF()
+    internal val toggleRect = RectF()
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val dp = resources.displayMetrics.density
     private var msgLayout: StaticLayout? = null
     private var msgText: String? = null
     private var msgWidth = 0
@@ -112,7 +116,6 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         set(v) { field = v; invalidate() }
     /** Chamado quando o usuário troca o estilo pelo botão desenhado na tela. */
     var onStyleChange: ((Style) -> Unit)? = null
-    /** Quanto subir o botão de estilo (px); em tela cheia o botão "sair" ocupa o canto de baixo. */
     /** Quanto o HUD sobe para não ficar atrás da barra de baixo (ou do botão de sair da tela cheia). */
     var toggleLift = 0f
         set(v) { field = v; invalidate() }
@@ -130,61 +133,19 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
 
     // ---------------------------------------------------------------- dados do detector
 
-    /** Recebe o que o detector viu no quadro mais recente. */
-    fun update(seen: List<Seen>) {
-        // todos os rastros (confirmados e ainda em observação) disputam as detecções deste quadro
-        val all = ArrayList<Track>(tracks.size + pending.size).apply { addAll(tracks); addAll(pending) }
-        val n = seen.size
-        val m = all.size
-        val xs = FloatArray(n)
-        val zs = FloatArray(n)
-        val cost = Array(n) { DoubleArray(m) }
-        for (i in 0 until n) {
-            val s = seen[i]
-            val yb = ((s.b - HORIZON) / (1f - HORIZON)).coerceIn(0.03f, 1f)
-            val z = (3.5f / yb).coerceAtMost(80f)
-            val x = ((s.l + s.r) / 2f - 0.5f) * 2f * LATERAL * z
-            xs[i] = x; zs[i] = z
-            for (j in 0 until m) {
-                val t = all[j]
-                cost[i][j] = TrackMatch.cost(
-                    sameKind = t.kind == s.kind,
-                    dist = hypot(t.tx - x, (t.tz - z) * 0.5f).toDouble(),
-                    iou = TrackMatch.iou(s.l, s.t, s.r, s.b, t.tl, t.tt, t.tr, t.tb),
-                )
-            }
-        }
-        // atribuição ótima (húngaro): cada detecção vai ao rastro de menor custo, sem trocar carros
-        val pick = TrackMatch.assign(cost)
-        val matched = HashSet<Track>()
+    /** Recebe os objetos acompanhados, a cada passada do detector. */
+    fun update(objs: List<Tracked>) {
+        val old = tracks.associateBy { it.id }
         val now = android.os.SystemClock.uptimeMillis()
-        for (i in 0 until n) {
-            val s = seen[i]
-            val tr = if (pick[i] >= 0) all[pick[i]] else Track(
-                s.kind, xs[i], zs[i], xs[i], zs[i], s.l, s.t, s.r, s.b, s.l, s.t, s.r, s.b,
-            ).also { pending += it }
-            tr.tx = xs[i]; tr.tz = zs[i]
-            tr.tl = s.l; tr.tt = s.t; tr.tr = s.r; tr.tb = s.b
-            tr.missed = 0
-            tr.hits++
-            tr.oncoming = s.oncoming
-            tr.ambL.add(now, s.ambL); tr.ambR.add(now, s.ambR)
-            tr.blinkL = tr.ambL.blinking(now)
-            tr.blinkR = tr.ambR.blinking(now)
-            matched += tr
-        }
-        // quem não foi visto neste quadro conta como perdido
-        for (t in all) if (t !in matched) t.missed++
-        // confirmação: um objeto só aparece depois de algumas observações
-        val promote = pending.filter { TrackRules.confirmed(it.hits) }
-        if (promote.isNotEmpty()) { pending.removeAll(promote.toSet()); tracks += promote }
-        // descarte: o não confirmado sai rápido, o confirmado espera mais
-        tracks.removeAll { TrackRules.dead(it.hits, it.missed) }
-        pending.removeAll { TrackRules.dead(it.hits, it.missed) }
+        tracks.clear()
+        for (o in objs) if (o.shown) tracks += (old[o.id] ?: Track(o)).also { it.o = o; it.tz = o.distanceM; it.updatedAt = now }
         postInvalidateOnAnimation()
     }
 
-    fun clear() { tracks.clear(); pending.clear(); invalidate() }
+    fun clear() { tracks.clear(); invalidate() }
+
+    /** Distância (m) que está na tela para o objeto de número [id]. */
+    fun distanceOf(id: Int): Float? = tracks.firstOrNull { it.id == id }?.z
 
     // ---------------------------------------------------------------- toque (botão de estilo)
 
@@ -207,7 +168,11 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
     var dayLabel: String? = null
         set(v) { field = v; invalidate() }
     var onDayButton: (() -> Unit)? = null
-    private val dayRect = RectF()
+    internal val dayRect = RectF()
+    /** Onde a mensagem do meio foi desenhada; vazio = nenhuma. */
+    internal val messageRect = RectF()
+    /** Onde as luzes do painel foram desenhadas; vazio = nenhuma acesa. */
+    internal val lightsRect = RectF()
 
     override fun performClick(): Boolean { super.performClick(); return true }
 
@@ -221,17 +186,24 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         phase = (phase + dt * ((speedKmh ?: 0f) / 3.6f)) % DASH_PERIOD
 
         val k = (dt * 8f).coerceAtMost(1f)
+        val clock = android.os.SystemClock.uptimeMillis()
         for (t in tracks) {
-            t.x += (t.tx - t.x) * k; t.z += (t.tz - t.z) * k
-            t.l += (t.tl - t.l) * k; t.t += (t.tt - t.t) * k
-            t.r += (t.tr - t.r) * k; t.b += (t.tb - t.b) * k
+            if (clock - t.updatedAt < 400) t.tz = (t.tz - (t.o.closingMs ?: 0f) * dt).coerceAtLeast(1f)
+            t.x += (t.o.lateralM - t.x) * k; t.z += (t.tz - t.z) * k
+            t.l += (t.o.l - t.l) * k; t.t += (t.o.t - t.t) * k
+            t.r += (t.o.r - t.r) * k; t.b += (t.o.b - t.b) * k
         }
+
+        // o carro da frente: a mesma distância que está escrita em cima dele
+        val lead = if (rearView) null else tracks.filter { it.o.inPath && it.z > 1f }.minOfOrNull { it.z }
+        gap = gapMeter.update(clock, lead, speedKmh)
 
         val w = width.toFloat()
         val h = height.toFloat()
         if (style == Style.VIDEO) drawOverlay(cv, w, h, dt) else if (!scene3d) drawScene(cv, w, h)
         drawHud(cv, w, h)
         drawIndicators(cv, w)
+        messageRect.setEmpty()
         message?.let { drawMessage(cv, it, w, h) }
         postInvalidateOnAnimation()
     }
@@ -334,7 +306,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         }
 
         // caminho azul até o veículo à frente na sua faixa
-        val lead = tracks.filter { abs(it.x) < 1.5f && it.z > 1f }.minByOrNull { it.z }
+        val lead = tracks.filter { abs(it.x) < RoadTracker.EGO_HALF_M && it.z > 1f }.minByOrNull { it.z }
         val end = lead?.let { (DASHCAM_Z + it.z - 1.5f).coerceAtLeast(EGO_LEN + 1f) } ?: 70f
         val z0 = EGO_LEN - 0.5f // começa por baixo do seu carro, que é desenhado por cima
         val farA = (200 * (1f - (end - EGO_LEN) / 90f)).toInt().coerceIn(30, 200)
@@ -508,7 +480,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
 
         // veículo à frente na sua faixa: o caminho termina nele
         val lead = tracks.filter {
-            abs(it.x) < 1.6f && it.b > HORIZON + 0.02f && vr.top + it.b * vr.height() < carBottom - 0.6f * carW
+            abs(it.x) < RoadTracker.EGO_HALF_M && it.b > HORIZON + 0.02f && vr.top + it.b * vr.height() < carBottom - 0.6f * carW
         }.maxByOrNull { it.b }
         val zEnd = (lead?.let { zAt(vr.top + it.b * vr.height()) + 0.5f } ?: 55f).coerceAtLeast(z0 + 2f)
 
@@ -593,7 +565,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         p.strokeCap = Paint.Cap.BUTT
         // distância numa etiqueta pequena
         // só objeto visto neste quadro: um rastro que sumiu não ganha etiqueta
-        if (d < 40f && bw > 14f * dp && t.missed == 0) {
+        if (d < 40f && bw > 14f * dp && t.o.current) {
             val label = "${d.roundToInt()} m"
             p.style = Paint.Style.FILL
             p.textSize = 13f * dp
@@ -701,15 +673,16 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
 
     /** No alto, no meio: ◀ farol ▶ (setas verdes piscando, farol baixo verde, farol alto azul). */
     private fun drawIndicators(cv: Canvas, w: Float) {
+        lightsRect.setEmpty()
         if (!turnLeft && !turnRight && !lowBeam && !highBeam) return
         val s = 34f * dp
         val cy = 36f * dp // alinhado com o selo "AO VIVO"
         val cx = w / 2f
         val gap = 62f * dp
-        rect.set(cx - gap - s / 2f - 14f * dp, cy - s / 2f - 7f * dp, cx + gap + s / 2f + 14f * dp, cy + s / 2f + 7f * dp)
+        lightsRect.set(cx - gap - s / 2f - 14f * dp, cy - s / 2f - 7f * dp, cx + gap + s / 2f + 14f * dp, cy + s / 2f + 7f * dp)
         p.style = Paint.Style.FILL
         p.color = 0xB3101418.toInt()
-        cv.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, p)
+        cv.drawRoundRect(lightsRect, lightsRect.height() / 2f, lightsRect.height() / 2f, p)
         val on = blinkOn()
         drawArrow(cv, cx - gap, cy, s, left = true, active = turnLeft, lit = on)
         drawArrow(cv, cx + gap, cy, s, left = false, active = turnRight, lit = on)
@@ -768,30 +741,18 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
     // ---------------------------------------------------------------- textos e botão
 
     private fun drawHud(cv: Canvas, w: Float, h: Float) {
-        val onVideo = style == Style.VIDEO || scene3d // fundo escuro: painel claro
         p.style = Paint.Style.FILL
         p.textAlign = Paint.Align.LEFT
-        val left = 22f * dp
-        // parado, o GPS oscila entre 0 e 2 km/h: abaixo de 3 mostra 0
-        val speedText = speedKmh?.let { if (it < 3f) "0" else it.roundToInt().toString() } ?: "--"
-
-        if (onVideo) {
-            drawVideoCard(cv, h, speedText)
-        } else {
-            // velocidade (GPS do tablet), abaixo do selo "AO VIVO"
-            p.color = 0xFF202124.toInt()
-            p.textSize = 54f * dp
-            p.isFakeBoldText = true
-            val base = 72f * dp + p.textSize * 0.82f
-            cv.drawText(speedText, left, base, p)
-            p.isFakeBoldText = false
-            p.color = 0xFF5F6368.toInt()
-            p.textSize = 15f * dp
-            cv.drawText(if (speedKmh == null) "km/h • sem GPS" else "km/h", left + 2f * dp, base + 22f * dp, p)
-
-            // legenda discreta embaixo à esquerda
-            p.textSize = 12f * dp
-            cv.drawText("Simulação • posições estimadas • $fps det/s", left, h - 22f * dp - toggleLift, p)
+        card.speedKmh = speedKmh
+        card.gap = gap
+        card.street = (if (showClock) clock.format(java.util.Date()) + " • " else "") + (street ?: "posições estimadas")
+        card.ahead = ahead
+        // acima da barra de baixo (toggleLift); em tela cheia, acima do botão de sair
+        card.draw(cv, 16f * dp, h - 14f * dp - toggleLift)
+        if (BuildConfig.DEBUG) { // no aparelho, só o que serve a quem dirige
+            p.color = 0xFF9AA0A6.toInt()
+            p.textSize = 11f * dp
+            cv.drawText("${tracks.size} objetos • $fps det/s", 30f * dp, card.rect.top - 6f * dp, p)
         }
 
         // botão para trocar o estilo, embaixo à direita
@@ -802,7 +763,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         val bh = 44f * dp
         val yb = h - 14f * dp - toggleLift
         toggleRect.set(w - tw - 40f * dp - 16f * dp, yb - bh, w - 16f * dp, yb)
-        p.color = if (onVideo) 0xCC202124.toInt() else 0xFF202124.toInt()
+        p.color = 0xCC202124.toInt()
         cv.drawRoundRect(toggleRect, bh / 2f, bh / 2f, p)
         p.color = 0xFFFFFFFF.toInt()
         p.textAlign = Paint.Align.CENTER
@@ -820,60 +781,10 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         p.isFakeBoldText = false
     }
 
-    /** Cartão escuro translúcido embaixo à esquerda: velocidade, hora e o que está sendo visto. */
-    private fun drawVideoCard(cv: Canvas, h: Float, speedText: String) {
-        val cw = 230f * dp
-        val ch = 92f * dp
-        val x0 = 16f * dp
-        // acima da barra de baixo do layout novo (toggleLift); em tela cheia, acima do botão de sair
-        val y1 = h - 14f * dp - toggleLift
-        rect.set(x0, y1 - ch, x0 + cw, y1)
-        p.style = Paint.Style.FILL
-        p.color = 0xB8121519.toInt()
-        cv.drawRoundRect(rect, 18f * dp, 18f * dp, p)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1f * dp
-        p.color = 0x33FFFFFF
-        cv.drawRoundRect(rect, 18f * dp, 18f * dp, p)
-        p.style = Paint.Style.FILL
-        p.textAlign = Paint.Align.LEFT
-
-        val pad = 16f * dp
-        p.color = 0xFFFFFFFF.toInt()
-        p.textSize = 40f * dp
-        p.isFakeBoldText = true
-        val base = rect.top + pad + p.textSize * 0.78f
-        cv.drawText(speedText, x0 + pad, base, p)
-        val sw = p.measureText(speedText)
-        p.isFakeBoldText = false
-        p.textSize = 14f * dp
-        p.color = 0xCCFFFFFF.toInt()
-        cv.drawText(if (speedKmh == null) "km/h • sem GPS" else "km/h", x0 + pad + sw + 8f * dp, base, p)
-        // hora no canto direito do cartão
-        p.textAlign = Paint.Align.RIGHT
-        p.textSize = 15f * dp
-        p.color = 0xFFFFFFFF.toInt()
-        cv.drawText(clock.format(java.util.Date()), rect.right - pad, rect.top + pad + 12f * dp, p)
-        p.textAlign = Paint.Align.LEFT
-        p.textSize = 12f * dp
-        p.color = 0x99FFFFFF.toInt()
-        val n = tracks.size
-        // limpo: no aparelho só a rua; os números de detecção ficam no build de teste
-        val info = if (BuildConfig.DEBUG) {
-            "${if (n == 1) "1 objeto" else "$n objetos"} • $fps det/s • ${mapStatus ?: "estimativa"}"
-        } else {
-            mapStatus ?: "estimativa"
-        }
-        cv.drawText(
-            info,
-            x0 + pad, rect.bottom - pad + 2f * dp, p,
-        )
-    }
-
     /** Mensagem no meio da tela, quebrando linha para caber (erros podem ser longos). */
     private fun drawMessage(cv: Canvas, text: String, w: Float, h: Float) {
-        val maxW = (w * 0.84f).toInt().coerceAtLeast(1)
-        tp.textSize = h * 0.032f
+        val maxW = minOf(w * 0.84f, 480f * dp).toInt().coerceAtLeast(1)
+        tp.textSize = 16f * dp
         tp.color = 0xFFE8EAED.toInt()
         val layout = msgLayout?.takeIf { msgText == text && msgWidth == maxW && msgSize == tp.textSize }
             ?: StaticLayout.Builder.obtain(text, 0, text.length, tp, maxW)
@@ -882,22 +793,22 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
                 .setEllipsize(TextUtils.TruncateAt.END)
                 .build()
                 .also { msgLayout = it; msgText = text; msgWidth = maxW; msgSize = tp.textSize }
-        val pad = tp.textSize * 0.6f
+        val pad = 12f * dp
+        val textW = (0 until layout.lineCount).maxOf { layout.getLineWidth(it) }
         val top = h * 0.5f - layout.height / 2f
-        val left = (w - maxW) / 2f
+        messageRect.set((w - textW) / 2f - pad, top - pad, (w + textW) / 2f + pad, top + layout.height + pad)
+        // tela baixa (celular): o cartão da velocidade chega até aqui, e a mensagem vai para o lado dele
+        if (RectF.intersects(messageRect, card.rect)) messageRect.offsetTo(card.rect.right + pad, messageRect.top)
         p.style = Paint.Style.FILL
         p.color = 0xCC202124.toInt()
-        rect.set(left - pad, top - pad, left + maxW + pad, top + layout.height + pad)
-        cv.drawRoundRect(rect, pad, pad, p)
+        cv.drawRoundRect(messageRect, pad, pad, p)
         cv.save()
-        cv.translate(left, top)
+        cv.translate(messageRect.centerX() - maxW / 2f, top)
         layout.draw(cv)
         cv.restore()
     }
 
     companion object {
-        private var trackIds = 0
-
         /** Meio período do pisca: ~0,36 s aceso e ~0,36 s apagado, como o do Ka (medido na rede). */
         const val BLINK_MS = 360L
 
@@ -932,7 +843,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         private const val CAM_H = 5.0f
         private const val CAM_BACK = 6f
         /** Distância mínima (m) para desenhar um veículo na cena 3D. */
-        private const val MIN_DRAW_Z = 8f
+        private const val MIN_DRAW_Z = 4.5f
         private const val PITCH_DEG = 26.0
         /** Na tela: horizonte e traseira do seu carro (fração da altura). */
         private const val HORIZON_Y = 0.24f

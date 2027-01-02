@@ -74,6 +74,8 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
     private val loaders = ArrayList<ResourceLoader>()
     private val assets = ArrayList<FilamentAsset>()
     private val entities = ArrayList<Int>()
+    /** Materiais criados aqui (os dos modelos 3D são liberados com eles). */
+    private val ownMaterials = ArrayList<MaterialInstance>()
     private var running = false
     private var lastFrame = 0L
     private var travel = 0f      // metros andados (move faixas e postes)
@@ -139,6 +141,8 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
             e.destroyEntity(ent)
             EntityManager.get().destroy(ent)
         }
+        // depois das peças que os usam e antes de destroyMaterials: se sobrar um, o Filament derruba o app
+        for (mi in ownMaterials) e.destroyMaterialInstance(mi)
         for (asset in assets) assetLoader.destroyAsset(asset)
         for (l in loaders) l.destroy()
         assetLoader.destroy()
@@ -226,6 +230,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         }
         val mi = materials.createMaterialInstance(key, IntArray(8), "dashlive", null)
             ?: throw IllegalStateException("material 3D indisponível")
+        ownMaterials += mi
         mi.setParameter("baseColorFactor", r, g, b, a)
         if (!unlit) {
             mi.setParameter("metallicFactor", 0f)
@@ -469,16 +474,12 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
 
     // ---------------------------------------------------------------- rua real (OpenStreetMap)
 
-    private var osm: OsmMap? = null
+    /** Onde o carro está no mapa (rua, curva, radar): o mesmo para a cena 3D e para os avisos. */
+    var route = RouteTracker()
+    /** Trecho para o qual a malha está montada; quando o [route] refaz o dele, a malha é refeita. */
     private var cor: OsmMap.Corridor? = null
-    private var needMatch = false
-    private var fixLat = 0.0
-    private var fixLon = 0.0
-    private var fixBearing: Float? = null
-    private var hasFix = false
-    private var newFix = false
-    /** Onde o carro está no trecho (m); anda com a velocidade e o GPS corrige. */
-    private var carS = 0f
+    /** Onde o carro está no trecho (m). */
+    private val carS: Float get() = route.carS
     // "zero" da malha do trecho: ponto e rumo do mapa onde ela foi montada
     private var frameOx = 0f
     private var frameOy = 0f
@@ -488,6 +489,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
     private val mapLights = ArrayList<Int>()
     private var yellowMi: MaterialInstance? = null
     private var bumpMi: MaterialInstance? = null
+    private var signalMi: MaterialInstance? = null
     private var buildingMi: MaterialInstance? = null
     private val tmp = FloatArray(3)
     // pose do carro no referencial da malha (para levar pontos da malha para a tela)
@@ -495,43 +497,6 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
     private var rootS = 0f
     private var rootPx = 0f
     private var rootPz = 0f
-
-    /** Nome da rua e número de faixas (para o painel), ou null sem mapa. */
-    var streetInfo: String? = null
-    /** O que vem à frente na rota (curva, radar, semáforo, lombada) em uma linha, ou null. */
-    var aheadInfo: String? = null
-        private set
-    private var aheadTimer = 0f
-    /** Distância (m) até o radar mais perto à frente na rota, ou null. Para o aviso sonoro. */
-    var nearestRadarM: Float? = null
-        private set
-    /** Limite de velocidade (km/h) da rua onde o carro está, pelo maxspeed do OSM; null se não há. */
-    var speedLimitKmh: Int? = null
-        private set
-
-    /** Ruas novas do OpenStreetMap (a posição é reencaixada no próximo quadro). */
-    fun setMap(m: OsmMap) {
-        osm = m
-        needMatch = true
-    }
-
-    /** Posição do GPS; [bearingDeg] = rumo (null parado), em graus do norte. */
-    fun onLocation(lat: Double, lon: Double, bearingDeg: Float?) {
-        fixLat = lat; fixLon = lon
-        fixBearing = bearingDeg?.let { Math.toRadians(it.toDouble()).toFloat() }
-        hasFix = true
-        newFix = true
-    }
-
-    /** Latitude/longitude de onde o carro está no trecho (modo demonstração: anda sozinho). */
-    fun carLatLon(): Pair<Double, Double>? {
-        val m = osm ?: return null
-        val c = cor ?: return null
-        c.at(carS, tmp)
-        val lat = m.refLat + tmp[1] / OsmMap.M_PER_DEG_LAT
-        val lon = m.refLon + tmp[0] / (cos(Math.toRadians(m.refLat)) * OsmMap.M_PER_DEG_LON)
-        return lat to lon
-    }
 
     /** Bordas da rua (m a partir do eixo; direita +) no trecho, na distância [s]. */
     private fun edges(c: OsmMap.Corridor, s: Float): FloatArray {
@@ -647,35 +612,13 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         out[2] = kotlin.math.atan2(-nz, nx)
     }
 
-    /** A cada quadro: encaixa o GPS, anda com a velocidade e move a malha para o carro ficar no lugar. */
-    private fun updateMap(dt: Float, speed: Float) {
-        val m = osm ?: return
-        if (hasFix && (newFix || needMatch)) {
-            m.toXY(fixLat, fixLon, tmp)
-            val x = tmp[0]; val y = tmp[1]
-            val c = cor
-            var rematch = needMatch || c == null
-            if (!rematch && c != null) {
-                val (s, d) = c.project(x, y)
-                c.at(s, tmp)
-                val b = fixBearing
-                if (d > 20f || (b != null && speed > 3f && OsmMap.angleDiff(b, tmp[2]) > 0.9f)) rematch = true
-                else carS += (s - carS) * 0.35f // o GPS corrige o "andar sozinho"
-            }
-            if (rematch) {
-                val mt = m.match(x, y, fixBearing)
-                if (mt != null) { cor = m.corridor(mt); carS = 0f; buildMapRoad() } else clearMap()
-            }
-            newFix = false
-            needMatch = false
-        }
-        val c = cor ?: return
-        carS = (carS + speed * dt).coerceAtMost(c.end - 1f)
-        // perto do fim do trecho ou longe do "zero" da malha: refaz a partir de onde o carro está
-        if (carS > c.end - 120f || carS > 90f) {
-            c.at(carS, tmp)
-            val mt = m.match(tmp[0], tmp[1], tmp[2], 8f)
-            if (mt != null) { cor = m.corridor(mt); carS = 0f; buildMapRoad() }
+    /** A cada quadro: anda no mapa e move a malha para o carro ficar no lugar (refaz quando muda o trecho). */
+    private fun updateMap(frameNanos: Long, speed: Float) {
+        route.advance(frameNanos, speed)
+        val now = route.corridor
+        if (now !== cor) {
+            cor = now
+            if (now != null) buildMapRoad() else clearMap()
         }
         val cc = cor ?: return
         // pose do carro no referencial da malha → transformação inversa na raiz da malha
@@ -691,28 +634,12 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         mtx[14] = rootS * px - rootC * pz
         val tm = engine!!.transformManager
         tm.setTransform(tm.getInstance(roadRoot), mtx)
-        val w = cc.segWay[cc.segAt(carS)]
-        val la = cc.lanesAhead(cc.segAt(carS))
-        streetInfo = (w.tags["name"] ?: w.tags["ref"] ?: "rua sem nome") + " • $la faixa" + (if (la > 1) "s" else "")
-        speedLimitKmh = SpeedLimit.parse(w.tags["maxspeed"])
-        // o que vem à frente: recalcula a cada meio segundo (não precisa de quadro a quadro)
-        aheadTimer -= dt
-        if (aheadTimer <= 0f) {
-            aheadTimer = 0.5f
-            aheadInfo = m.describeAhead(cc)
-            nearestRadarM = m.nextPoints(cc).firstOrNull { it.kind == OsmMap.PointKind.RADAR }?.dist
-        }
     }
 
     /** Apaga a malha do trecho e volta para a estrada genérica. */
     private fun clearMap() {
         val e = engine ?: return
         destroyGroup(e)
-        cor = null
-        streetInfo = null
-        aheadInfo = null
-        nearestRadarM = null
-        speedLimitKmh = null
         for (ent in genericEnts) if (!scene.hasEntity(ent)) scene.addEntity(ent)
     }
 
@@ -726,7 +653,6 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         mapLights.clear()
     }
 
-    /** Monta a malha do trecho inteiro no referencial do ponto onde o carro está agora (s = 0). */
     /** Janelas de um lado de prédio: uma por 3 m de parede e por andar, um pouco para fora da parede. */
     private fun addWindows(m: Mesh, ax: Float, az: Float, bx: Float, bz: Float, h: Float, ccx: Float, ccz: Float) {
         val dx = bx - ax; val dz = bz - az
@@ -757,10 +683,11 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         }
     }
 
+    /** Monta a malha do trecho inteiro no referencial do ponto onde o carro está agora (s = 0). */
     private fun buildMapRoad() {
         val e = engine ?: return
         val c = cor ?: return
-        val m = osm ?: return
+        val m = route.map ?: return
         destroyGroup(e)
         for (ent in genericEnts) scene.remove(ent)
         if (roadRoot == 0) {
@@ -769,6 +696,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         }
         if (yellowMi == null) yellowMi = material(0.9f, 0.62f, 0.08f, unlit = true)
         if (bumpMi == null) bumpMi = material(1f, 1f, 1f, unlit = false, rough = 0.8f)
+        if (signalMi == null) signalMi = material(1f, 1f, 1f, unlit = true)
         c.at(0f, tmp)
         frameOx = tmp[0]; frameOy = tmp[1]; frameB = tmp[2]
 
@@ -937,7 +865,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         if (bumps.pos.isNotEmpty()) renderable(e, bumps, bumpMi!!, group = mapGroup, parent = roadRoot)
         if (poles.pos.isNotEmpty()) renderable(e, poles, poleMi!!, group = mapGroup, parent = roadRoot)
         if (heads.pos.isNotEmpty()) renderable(e, heads, lampHeadMi!!, group = mapGroup, parent = roadRoot)
-        if (signalLights.pos.isNotEmpty()) renderable(e, signalLights, material(1f, 1f, 1f, unlit = true), group = mapGroup, parent = roadRoot)
+        if (signalLights.pos.isNotEmpty()) renderable(e, signalLights, signalMi!!, group = mapGroup, parent = roadRoot)
 
         // prédios do OSM perto do carro: paredes com a cor do prédio, telhado escuro
         if (buildingMi == null) buildingMi = material(1f, 1f, 1f, unlit = false, rough = 0.85f)
@@ -1270,7 +1198,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
             val sc = swapChain ?: return
             val dt = if (lastFrame == 0L) 0.016f else ((frameTimeNanos - lastFrame) / 1e9f).coerceIn(0f, 0.1f)
             lastFrame = frameTimeNanos
-            update(dt, frameTimeNanos / 1e9f)
+            update(dt, frameTimeNanos)
             if (renderer.beginFrame(sc, frameTimeNanos)) {
                 renderer.render(view)
                 renderer.endFrame()
@@ -1284,11 +1212,12 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         }
     }
 
-    private fun update(dt: Float, t: Float) {
+    private fun update(dt: Float, frameNanos: Long) {
+        val t = frameNanos / 1e9f
         val src = source
         val speed = (src?.speedKmh ?: 0f) / 3.6f
         travel += dt * speed
-        updateMap(dt, speed)
+        updateMap(frameNanos, speed)
 
         // câmera alta atrás do carro, olhando a estrada (como na tela dos carros autônomos)
         camera.lookAt(0.0, CAM_H, CAM_BACK, 0.0, 0.0, -32.0, 0.0, 1.0, 0.0)
@@ -1335,7 +1264,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
 
         // faixa azul até o veículo da sua faixa (ou longe, se estiver livre ou trocando de faixa)
         // só o que está à frente (na câmera de ré os objetos têm z negativo: não contam como "lead")
-        val lead = objs.filter { abs(it.x) < 1.6f && it.kind != Kind.PERSON && it.z > 0f }.minByOrNull { it.z }
+        val lead = objs.filter { abs(it.x) < RoadTracker.EGO_HALF_M && it.kind != Kind.PERSON && it.z > 0f }.minByOrNull { it.z }
         // começa 0,3 m à frente do seu carro e para 1 m antes da traseira do da frente
         val z0 = -EGO_L / 2f - 0.3f
         val target = if (dir != 0f) 45f else lead?.let { z0 - (-(DASHCAM + it.z) + EGO_L / 2f) - 1f } ?: 60f
@@ -1469,7 +1398,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         private const val CAM_H = 6.0
         private const val CAM_BACK = 16.5
         /** Caminhão mais perto que isto (m) é desenhado com o modelo de carro. */
-        private const val NEAR_TRUCK_AS_CAR_Z = 15f
+        private const val NEAR_TRUCK_AS_CAR_Z = 9f
         // faixas mais largas na 3D (a câmera fica igual): a rua aparece maior
         private const val LANE = 4.2f
         private const val ROAD_HALF = LANE * 1.5f + 0.3f

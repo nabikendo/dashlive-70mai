@@ -4,4 +4,5 @@
     <cache-path name="cache_updates" path="updates/" />
     <cache-path name="diagnostico" path="diagnostico/" />
     <cache-path name="backup" path="backup/" />
+    <cache-path name="viagens" path="viagens/" />
 </paths>

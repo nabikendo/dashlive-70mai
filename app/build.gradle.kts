@@ -4,8 +4,8 @@ plugins {
 }
 
 // Versão vem da Action (tag vX.Y.Z); valores locais servem para testes
-val appVersionName = (project.findProperty("appVersionName") as String?) ?: "1.14.0"
-val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: 26
+val appVersionName = (project.findProperty("appVersionName") as String?) ?: "1.15.0"
+val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: 27
 
 android {
     namespace = "com.dashlive.app"
@@ -52,7 +52,9 @@ android {
             signingConfig = signingConfigs.getByName(if (hasKey) "release" else "debug")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Sem a chave (build local), cai na chave de debug só para compilar
             signingConfig = signingConfigs.getByName(if (hasKey) "release" else "debug")
         }
@@ -67,6 +69,19 @@ android {
         viewBinding = true
         buildConfig = true
     }
+    // A tela de verdade (MainActivity) roda nos testes, sem aparelho, pelo Robolectric.
+    // As imagens das telas ficam em app/build/telas (a Action guarda como anexo).
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.maxHeapSize = "2g"
+            it.maxParallelForks = 3 // as telas (Robolectric) são lentas: as classes rodam em paralelo
+            it.systemProperty("robolectric.createActivityContexts", "true")
+            // o Android de mentira também vem do espelho (ver settings.gradle.kts)
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+            it.systemProperty("dashlive.telas", layout.buildDirectory.dir("telas").get().asFile.path)
+        }
+    }
 }
 
 kotlin {
@@ -78,6 +93,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-rtsp:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+    implementation("androidx.media3:media3-muxer:$media3") // grava os últimos 30 s em MP4
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.core:core-ktx:1.13.1")
     // Trava opcional com biometria (padronização). AppCompatActivity já é
@@ -108,4 +124,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // o org.json do Android não funciona nos testes do PC (OsmMapTest lê JSON do OpenStreetMap)
     testImplementation("org.json:json:20240303")
+    // roda as telas do app no PC e no CI, sem aparelho (MainScreenTest, ScreenshotTest)
+    testImplementation("org.robolectric:robolectric:4.19")
 }

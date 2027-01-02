@@ -33,6 +33,10 @@ class PhoneCamera(
     private var session: CameraCaptureSession? = null
     private var thread: HandlerThread? = null
 
+    /** Distância focal em larguras da imagem (px ÷ largura); 0 = o aparelho não informa. */
+    var focal = 0f
+        private set
+
     /** Abre a câmera traseira e começa a mostrar o vídeo na textura. Exige a permissão de câmera. */
     @SuppressLint("MissingPermission")
     fun start() {
@@ -47,6 +51,9 @@ class PhoneCamera(
         val rot = rotOverride ?: 270
         android.util.Log.i("DashLive", "câmera do celular: sensor=$sensor tela=$displayDeg girar=$rot")
         onRotation(rot)
+        val sensorMm = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.width ?: 0f
+        val focalMm = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f
+        if (sensorMm > 0f) focal = focalMm / sensorMm
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         // tamanho de preview até 1280 px de largura, o maior que cabe
         val size = map?.getOutputSizes(SurfaceTexture::class.java)

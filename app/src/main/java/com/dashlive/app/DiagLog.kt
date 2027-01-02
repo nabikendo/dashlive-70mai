@@ -23,12 +23,12 @@ class DiagLog private constructor(val dir: File) {
 
     init {
         csv.writeText(
-            "hora_ms,fonte,velocidade_kmh,quadro,tipo,esquerda,topo,direita,base,confianca,de_frente,pisca_esq,pisca_dir\n"
+            "hora_ms,fonte,velocidade_kmh,quadro,tipo,esquerda,topo,direita,base,confianca,de_frente,pisca_esq,pisca_dir,olhar\n"
         )
     }
 
-    /** Registra um quadro: [seen] são os objetos vistos; [bmp] é o quadro que o detector recebeu. */
-    fun frame(nowMs: Long, source: String, speedKmh: Float?, seen: List<Seen>, bmp: Bitmap?) {
+    /** Registra um quadro: [seen] são os objetos vistos nesta passada ([look] = inteiro ou zoom); [bmp] é o quadro inteiro. */
+    fun frame(nowMs: Long, source: String, speedKmh: Float?, seen: List<Seen>, look: Look, bmp: Bitmap?) {
         frames++
         val speed = speedKmh?.let { String.format(Locale.US, "%.1f", it) } ?: ""
         val sb = StringBuilder()
@@ -37,7 +37,7 @@ class DiagLog private constructor(val dir: File) {
                 .append(frames).append(',').append(s.kind).append(',')
                 .append(String.format(Locale.US, "%.3f,%.3f,%.3f,%.3f,%.2f", s.l, s.t, s.r, s.b, s.score)).append(',')
                 .append(s.oncoming).append(',')
-                .append(String.format(Locale.US, "%.3f,%.3f", s.ambL, s.ambR)).append('\n')
+                .append(String.format(Locale.US, "%.3f,%.3f", s.ambL, s.ambR)).append(',').append(look).append('\n')
         }
         if (sb.isNotEmpty()) csv.appendText(sb.toString())
         if (bmp != null && nowMs - lastPhotoMs >= PHOTO_EVERY_MS) {

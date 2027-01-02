@@ -5,7 +5,7 @@ import java.text.Normalizer
 
 /**
  * Padronização (mesma rodada dos outros apps): lógica pura, testável no PC.
- * Sem Android aqui — a tela fica na MainActivity.
+ * Sem Android aqui — a tela fica em SettingsDialog, InfoDialogs e ScreenLook.
  */
 
 /** Taxa de atualização da tela: só modos que o aparelho reporta; economia limita a 60 Hz. */
@@ -46,11 +46,13 @@ object SettingsBackup {
         // ADAS
         "adas_enabled" to "b", "adas_fcw_enabled" to "b", "adas_ldw_enabled" to "b",
         "adas_sensitivity" to "s", "adas_volume" to "i", "adas_frame_skip" to "i",
-        "adas_calibration_f_px" to "f", "adas_calibration_x_offset" to "f",
+        "adas_calibration_f_px" to "f", "adas_calibration_x_offset" to "f", "adas_clip" to "b",
+        // avisos na Estrada
+        "alert_speed_radar" to "b", "alert_lead_moved" to "b", "alert_car" to "b", "alert_voice" to "b",
         // padronização
         "refreshRate" to "i", "economyMode" to "b", "dynamicTheme" to "b", "liquidGlass" to "b",
         "screenPrivacy" to "b", "vibrateButtons" to "b", "biometricLock" to "b",
-        "autoUpdateCheck" to "b", "language" to "s",
+        "autoUpdateCheck" to "b", "language" to "s", "pipOnLeave" to "b",
     )
 
     /** Chaves que jamais entram no backup (documentado; a lista acima já as exclui). */
@@ -109,14 +111,17 @@ object SettingsSearch {
 
     val ENTRIES = listOf(
         Entry("cameras", "Câmeras (frontal/traseira)", "lente frontal traseira alternar celular"),
+        Entry("wifi", "Wi-Fi da câmera", "senha rede conectar entrar sozinho automatico 70mai"),
         Entry("estrada", "Estrada", "3d cena tesla ao redor do carro deteccao veiculos mapa rua abrir inicio"),
-        Entry("viagens", "Viagens gravadas", "replay reproduzir historico csv"),
-        Entry("adas", "Assistência ao motorista (FCW/LDW)", "colisao faixa aviso bipe sensibilidade volume som"),
+        Entry("viagens", "Viagens gravadas", "replay reproduzir historico csv gpx exportar compartilhar apagar distancia"),
+        Entry("adas", "Assistência ao motorista (FCW/LDW)", "colisao faixa aviso bipe sensibilidade volume som frear salvar video"),
+        Entry("avisos", "Avisos na Estrada: bipes e voz", "radar limite velocidade curva lombada voz falar bipe som volume silencio carro da frente andou semaforo motor quente temperatura bateria tanque combustivel"),
         Entry("re", "Câmera de ré pela seta", "re seta obd tempo"),
         Entry("mapas", "Mapas offline", "osm openstreetmap baixar cidade rua"),
         Entry("obd", "Carro (OBD2)", "elm327 bluetooth velocidade rpm adaptador"),
         Entry("diagnostico", "Diagnóstico da câmera", "teste rtsp portas relatorio compartilhar"),
         Entry("atualizar", "Verificar atualização", "versao nova baixar instalar github"),
+        Entry("janela", "Janela flutuante (por cima do Waze ou Maps)", "pip picture flutuar pequena outro app sair"),
         Entry("tela", "Tela: 90/120 FPS, economia, tema, vidro", "fps hz taxa atualizacao brilho economia bateria tema dinamico cor vidro glass liquidglass"),
         Entry("privacidade-tela", "Privacidade na tela", "flag secure captura gravacao tela"),
         Entry("biometria", "Trava com biometria", "digital rosto senha bloqueio seguranca"),
@@ -152,13 +157,14 @@ object SettingsSearch {
 object StandardTexts {
     const val WHATS_NEW_TITLE = "Novidades do DashLive"
     val WHATS_NEW = """
-        • Ajustes mais completos: tela 90/120 FPS (só o que o aparelho oferece), modo economia, tema dinâmico, privacidade na tela e vibração dos botões liga/desliga.
-        • Trava opcional com biometria ao abrir o app (desligada por padrão).
-        • Backup das configurações: exportar e importar em JSON, sem endereço da câmera, sem posição e sem adaptador OBD.
-        • Diagnóstico compartilhável (arquivo ou texto), busca nos ajustes, feedback e compartilhar o app.
-        • Introdução na primeira abertura, permissões explicadas, página de privacidade e agradecimentos.
-        • Atalhos no ícone (Estrada, Câmeras, Ajustes) e ícone temático.
-        • Idioma: português completo; inglês parcial (a seção nova dos Ajustes) — o resto da tela continua em português por enquanto.
+        • Aviso de colisão que enxerga de dia e desconta o atraso da câmera. Continua experimental: é uma ajuda, não um sistema de segurança.
+        • Distância do carro da frente em segundos, e avisos grandes de radar, curva, lombada e limite. Em Ajustes → Avisos na Estrada, o app pode falar em vez de bipar.
+        • Foto e "Salvar 30 s": guardam o momento na galeria, no álbum DashLive. Num "FREIE!", o vídeo é salvo sozinho.
+        • Wi-Fi da câmera: toque em "Procurando a câmera" e digite a senha uma vez; depois o app entra sozinho quando ela liga (Android 13 ou mais novo).
+        • Janela flutuante: a câmera pequena por cima do Waze ou do Maps (botão Janela, ou em Câmeras).
+        • Avisos do carro pelo OBD2: motor quente, bateria fraca e tanque baixo.
+        • Viagens: números de cada uma, arquivo GPX para compartilhar e apagar. Ficam fora do backup do Google.
+        • Mapas offline: atualizar não apaga mais o mapa que você tem.
     """.trimIndent()
 
     const val PRIVACY_TITLE = "Privacidade"
@@ -166,11 +172,14 @@ object StandardTexts {
         O DashLive não tem conta nem servidor próprio e não envia seus dados para o desenvolvedor.
 
         • Vídeo: vem da sua câmera 70mai pela rede Wi-Fi local. Não sai do aparelho.
-        • Posição: para desenhar a rua real na Estrada, a posição do GPS é enviada aos servidores do OpenStreetMap (Overpass), junto com o pedido das ruas em volta. Com mapas offline baixados, a Estrada usa o mapa guardado e não precisa dessa consulta.
-        • Viagens: com a Estrada aberta, a viagem é gravada em CSV só no aparelho (pasta do app). Nada é enviado.
+        • Fotos e vídeos salvos: ficam na galeria, no álbum DashLive. Se a galeria faz backup na nuvem (como o Google Fotos), eles vão junto.
+        • Wi-Fi da câmera: o nome e a senha que o app usa para entrar nela ficam só no aparelho, fora do backup do Google e do backup das configurações.
+        • Posição: para desenhar a rua real na Estrada, a posição do GPS é enviada aos servidores do OpenStreetMap (Overpass), junto com o pedido das ruas em volta. Com mapas offline baixados, a Estrada usa o mapa guardado e não precisa dessa consulta. Para baixar a cidade onde você está, a posição vai uma vez à busca do OpenStreetMap (Nominatim).
+        • Viagens: com a Estrada aberta, a viagem é gravada em CSV só no aparelho (pasta do app). Nada é enviado, nem para o backup do Google. Um arquivo GPX só sai se você compartilhar ou salvar.
         • Diagnóstico e feedback: só saem do aparelho se você tocar em compartilhar/enviar, e vão para onde você escolher.
         • Atualização: consulta as Releases do GitHub (github.com/nabikendo/dashlive-70mai) quando há internet.
         • Backup das configurações: o JSON exportado não leva endereço da câmera, URL personalizada, adaptador OBD nem posição.
+        • Backup do Google: se estiver ligado no aparelho, leva só os ajustes do DashLive. Viagens, última posição, mapas e diagnóstico ficam de fora. Ao trocar de aparelho por cabo ou Wi-Fi, vai tudo.
         • Permissões: veja Ajustes → Permissões explicadas, com o porquê de cada uma.
     """.trimIndent()
 
@@ -200,7 +209,7 @@ object StandardTexts {
     val ONBOARDING = listOf(
         "Bem-vindo ao DashLive" to
             "Ele mostra o vídeo ao vivo da câmera 70mai A200 neste aparelho.\n\n" +
-            "1. Ligue a câmera.\n2. Conecte este aparelho ao Wi-Fi da câmera (70mai_…).\n" +
+            "1. Ligue a câmera.\n2. Toque em \"Procurando a câmera\" e digite a senha do Wi-Fi dela: depois o app entra sozinho.\n" +
             "3. Feche o app oficial da 70mai se ele estiver usando o vídeo — a câmera manda um vídeo por vez.",
         "Câmeras e Estrada" to
             "Em Câmeras você troca entre a lente frontal e a traseira (uma por vez) ou alterna entre elas.\n\n" +

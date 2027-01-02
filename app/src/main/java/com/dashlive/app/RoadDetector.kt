@@ -6,20 +6,6 @@ import android.util.Log
 import org.tensorflow.lite.support.image.TensorImage
 import org.tensorflow.lite.task.vision.detector.ObjectDetector
 
-/** Algo visto no vídeo: tipo, confiança e caixa em coordenadas de 0 a 1 (esquerda, topo, direita, base). */
-class Seen(val kind: Kind, val score: Float, val l: Float, val t: Float, val r: Float, val b: Float) {
-    /** Fração de pixels âmbar forte no canto esquerdo/direito das lanternas (para achar o pisca). */
-    var ambL = 0f
-    var ambR = 0f
-    /** Carro vindo de frente (faróis brancos predominam sobre as lanternas). Ver [Oncoming]. */
-    var oncoming = false
-}
-
-enum class Kind(val widthM: Float, val heightM: Float) {
-    CAR(1.8f, 1.5f), TRUCK(2.5f, 3.2f), BUS(2.5f, 3.2f),
-    MOTORCYCLE(0.8f, 1.4f), BICYCLE(0.6f, 1.4f), PERSON(0.6f, 1.7f),
-}
-
 /**
  * Detector de objetos (EfficientDet-Lite0, treinado no COCO) rodando no tablet.
  * O arquivo do modelo é incluído no APK pela Action de build; sem ele [available] é falso.
@@ -50,11 +36,13 @@ class RoadDetector(context: Context) {
 
     val available: Boolean get() = detector != null
 
-    /** Quando a última placa de PARE perto foi vista (ms, relógio elapsedRealtime); 0 = nunca. */
-    @Volatile var stopSignSeenAt: Long = 0L
+    /** Placa de PARE perto (relógio elapsedRealtime). */
+    val stopSign = StopSign()
 
-    fun detect(bmp: Bitmap): List<Seen> {
+    /** [bmp] = a imagem analisada; [region] = que pedaço do quadro ela é (as caixas saem em frações do quadro inteiro). */
+    fun detect(bmp: Bitmap, region: Region = Region.ALL): List<Seen> {
         val d = detector ?: return emptyList()
+        val rw = region.r - region.l; val rh = region.b - region.t
         val w = bmp.width.toFloat()
         val h = bmp.height.toFloat()
         val out = ArrayList<Seen>()
@@ -62,7 +50,7 @@ class RoadDetector(context: Context) {
             val cat = det.categories.firstOrNull() ?: continue
             // placa de PARE (COCO "stop sign"): não é veículo; só avisa que há um PARE à frente
             if (cat.label.lowercase() == "stop sign") {
-                if (cat.score >= 0.5f && det.boundingBox.height() / h >= STOP_MIN_H) stopSignSeenAt = android.os.SystemClock.elapsedRealtime()
+                if (cat.score >= 0.5f && det.boundingBox.height() / h * rh >= STOP_MIN_H) stopSign.seen(android.os.SystemClock.elapsedRealtime())
                 continue
             }
             val kind = when (cat.label.lowercase()) {
@@ -75,15 +63,15 @@ class RoadDetector(context: Context) {
                 else -> continue
             }
             val bb = det.boundingBox
-            val s = Seen(
-                kind, cat.score,
-                (bb.left / w).coerceIn(0f, 1f), (bb.top / h).coerceIn(0f, 1f),
-                (bb.right / w).coerceIn(0f, 1f), (bb.bottom / h).coerceIn(0f, 1f),
-            )
+            // na imagem analisada (frações dela)
+            val l = (bb.left / w).coerceIn(0f, 1f); val t = (bb.top / h).coerceIn(0f, 1f)
+            val r = (bb.right / w).coerceIn(0f, 1f); val b = (bb.bottom / h).coerceIn(0f, 1f)
+            val s = Seen(kind, cat.score, region.l + l * rw, region.t + t * rh, region.l + r * rw, region.t + b * rh)
+            s.small = !BoxFilter.keep(r - l, b - t)
             if (kind != Kind.PERSON) {
                 // lanternas: cantos de baixo da traseira (30% da largura de cada lado, 30–90% da altura)
-                val x0 = (s.l * w).toInt(); val x1 = (s.r * w).toInt()
-                val y0 = ((s.t + (s.b - s.t) * 0.3f) * h).toInt(); val y1 = ((s.t + (s.b - s.t) * 0.9f) * h).toInt()
+                val x0 = (l * w).toInt(); val x1 = (r * w).toInt()
+                val y0 = ((t + (b - t) * 0.3f) * h).toInt(); val y1 = ((t + (b - t) * 0.9f) * h).toInt()
                 val side = ((x1 - x0) * 0.3f).toInt()
                 if (side >= 4 && y1 - y0 >= 3) {
                     s.ambL = amber(bmp, x0, x0 + side, y0, y1)
@@ -93,8 +81,6 @@ class RoadDetector(context: Context) {
                     s.oncoming = Oncoming.isOncoming(head, tail)
                 }
             }
-            // caixa pequena demais para ser veículo ou pessoa: falso positivo (poste, sinal, reflexo)
-            if (!BoxFilter.keep(s.r - s.l, s.b - s.t)) continue
             out += s
         }
         return out

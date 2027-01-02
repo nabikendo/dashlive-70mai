@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -39,6 +40,9 @@ object Updater {
     }
 
     private const val UA = "DashLive-Updater"
+
+    /** Nenhuma rede com internet agora. */
+    class NoInternet : IOException("sem internet")
 
     /** Rede com internet validada, ignorando o Wi-Fi da câmera. */
     @Suppress("DEPRECATION")
@@ -92,7 +96,7 @@ object Updater {
         release: Release,
         onProgress: (Int) -> Unit,
     ): File {
-        val net = internetNetwork(cm) ?: error("Sem internet")
+        val net = internetNetwork(cm) ?: throw NoInternet()
         val dir = File(context.getExternalFilesDir(null), "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() } // limpa baixados antigos
         val out = File(dir, "DashLive-${release.tag}.apk")

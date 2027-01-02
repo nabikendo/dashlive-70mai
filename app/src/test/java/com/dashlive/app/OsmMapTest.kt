@@ -89,7 +89,7 @@ class OsmMapTest {
     @Test fun straightRoadHasNoTurnAhead() {
         // a rua do mapa de mentira segue quase reta (5,7° no último trecho): nenhuma curva de 30°
         val c = map.corridor(map.match(0f, 0f, 0f)!!)
-        assertNull(map.nextTurn(c))
+        assertTrue(map.turns(c).isEmpty())
     }
 
     @Test fun turnAheadIsRightAndWhere() {
@@ -99,10 +99,53 @@ class OsmMapTest {
             ${way(2, "\"highway\":\"residential\"", Triple(3, 0.0, 100.0), Triple(4, 100.0, 200.0))}
         ]}""", 0.0, 0.0)
         val c = m.corridor(m.match(0f, 0f, 0f)!!)
-        val t = m.nextTurn(c)!!
+        val t = m.turns(c).single()
         assertTrue(t.right)
-        assertTrue("curva a ${t.dist} m", t.dist in 100f..110f)
+        assertTrue("curva a ${t.dist} m", t.dist in 75f..100f)
         assertEquals(45f, t.deg, 3f)
+        assertTrue("esquina: raio de ${t.radiusM} m", t.radiusM in 20f..45f)
+    }
+
+    /** Curva de verdade, desenhada no mapa com um ponto a cada [step] m: começa onde a reta acaba e tem o raio certo. */
+    private fun curve(radius: Double, step: Double): OsmMap.Turn {
+        val nodes = ArrayList<Triple<Long, Double, Double>>()
+        nodes += Triple(1L, 0.0, -100.0)
+        val n = (radius * Math.PI / 2 / step).toInt().coerceAtLeast(2)
+        for (i in 0..n) { // reta até y = 80 e um quarto de volta para a direita
+            val a = Math.PI / 2 * i / n
+            nodes += Triple(2L + i, radius * (1 - Math.cos(a)), 80 + radius * Math.sin(a))
+        }
+        nodes += Triple(3L + n, radius + 300.0, 80 + radius)
+        val m = OsmMap.parse("""{"elements":[${way(1, "\"highway\":\"primary\"", *nodes.toTypedArray())}]}""", 0.0, 0.0)
+        return m.turns(m.corridor(m.match(0f, 0f, 0f)!!, ahead = 400f)).single()
+    }
+
+    @Test fun raioDaCurvaNaoDependeDeComoOMapaFoiDesenhado() {
+        for ((radius, step) in listOf(40.0 to 5.0, 40.0 to 12.0, 90.0 to 10.0, 90.0 to 25.0, 150.0 to 20.0, 150.0 to 40.0)) {
+            val t = curve(radius, step)
+            val name = "raio $radius, um ponto a cada $step m"
+            assertTrue("$name: começa a ${t.dist} m", t.dist in 50f..90f)
+            assertTrue("$name: deu ${t.radiusM} m", t.radiusM in (radius * 0.85).toFloat()..(radius * 1.15).toFloat())
+            assertTrue("$name: virou ${t.deg}°", t.deg in 80f..95f)
+        }
+    }
+
+    /** Curva em "S": larga para a esquerda e logo depois fechada para a direita. São duas curvas. */
+    @Test fun curvaEmSSaoDuas() {
+        val nodes = ArrayList<Triple<Long, Double, Double>>()
+        var x = 0.0; var y = -100.0; var h = 0.0; var id = 1L
+        nodes += Triple(id++, x, y)
+        fun go(meters: Double, degrees: Double) { // anda em pedaços de 10 m virando aos poucos
+            val n = (meters / 10).toInt()
+            repeat(n) { h += Math.toRadians(degrees / n); x += 10 * Math.sin(h); y += 10 * Math.cos(h); nodes += Triple(id++, x, y) }
+        }
+        go(150.0, 0.0); go(120.0, -40.0); go(70.0, 80.0); go(100.0, 0.0)
+        val m = OsmMap.parse("""{"elements":[${way(1, "\"highway\":\"tertiary\"", *nodes.toTypedArray())}]}""", 0.0, 0.0)
+        val t = m.turns(m.corridor(m.match(0f, 0f, 0f)!!, ahead = 400f))
+        assertEquals(listOf(false, true), t.map { it.right })
+        assertEquals(172f, t[0].radiusM, 25f)
+        assertEquals(50f, t[1].radiusM, 8f)
+        assertEquals("onde a segunda começa", 170f, t[1].dist, 15f)
     }
 
     @Test fun pointsAheadInOrder() {
@@ -113,7 +156,7 @@ class OsmMapTest {
         assertEquals(50f, ahead[0].dist, 0.5f)
         assertEquals(OsmMap.PointKind.BUMP, ahead[1].kind)
         assertEquals(70f, ahead[1].dist, 0.5f)
-        val desc = map.describeAhead(c)!!
+        val desc = OsmMap.describe(null, ahead)!!
         assertTrue(desc, desc.contains("lombada em 70 m"))
     }
 
@@ -131,7 +174,7 @@ class OsmMapTest {
             {"type":"node","id":31,"lat":${lat(200.0)},"lon":${lon(0.0)},"tags":{"highway":"speed_camera"}}
         ]}""", 0.0, 0.0)
         val c = m.corridor(m.match(0f, 0f, 0f)!!)
-        val desc = m.describeAhead(c)!!
+        val desc = OsmMap.describe(null, m.nextPoints(c))!!
         assertTrue(desc, desc.contains("2 radares, o próximo em 120 m"))
     }
 

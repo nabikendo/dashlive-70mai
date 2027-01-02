@@ -26,7 +26,32 @@ class AdasConfig(private val prefs: SharedPreferences) {
             .getOrDefault(Sensitivity.MEDIUM)
         set(v) = prefs.edit().putString("adas_sensitivity", v.name).apply()
 
-    /** Volume dos bipes, 0 a 100. */
+    /** Sons do limite de velocidade e do radar; desligados, o aviso na tela continua. */
+    var speedSounds: Boolean
+        get() = prefs.getBoolean("alert_speed_radar", true)
+        set(v) = prefs.edit().putBoolean("alert_speed_radar", v).apply()
+
+    /** Avisar que o carro da frente andou e você continua parado. */
+    var leadMoved: Boolean
+        get() = prefs.getBoolean("alert_lead_moved", true)
+        set(v) = prefs.edit().putBoolean("alert_lead_moved", v).apply()
+
+    /** Salvar o vídeo sozinho quando o aviso de colisão manda frear. */
+    var brakeClip: Boolean
+        get() = prefs.getBoolean("adas_clip", true)
+        set(v) = prefs.edit().putBoolean("adas_clip", v).apply()
+
+    /** Avisar motor quente, bateria fraca e tanque baixo (OBD2). */
+    var carAlerts: Boolean
+        get() = prefs.getBoolean("alert_car", true)
+        set(v) = prefs.edit().putBoolean("alert_car", v).apply()
+
+    /** Falar os avisos em vez de bipar. */
+    var voice: Boolean
+        get() = prefs.getBoolean("alert_voice", false)
+        set(v) = prefs.edit().putBoolean("alert_voice", v).apply()
+
+    /** Volume dos bipes e da voz, 0 a 100. */
     var volume: Int
         get() = prefs.getInt("adas_volume", 60).coerceIn(0, 100)
         set(v) = prefs.edit().putInt("adas_volume", v.coerceIn(0, 100)).apply()
@@ -36,7 +61,7 @@ class AdasConfig(private val prefs: SharedPreferences) {
         get() = prefs.getInt("adas_frame_skip", 3).coerceIn(1, 10)
         set(v) = prefs.edit().putInt("adas_frame_skip", v.coerceIn(1, 10)).apply()
 
-    /** Distância focal em px no tamanho do vídeo (640×360); 0 = padrão 0,8 × largura. */
+    /** Distância focal em px no tamanho do vídeo (640×360); 0 = a da A200 (ver `Lens`). */
     var calibrationFPx: Float
         get() = prefs.getFloat("adas_calibration_f_px", 0f)
         set(v) = prefs.edit().putFloat("adas_calibration_f_px", v).apply()
