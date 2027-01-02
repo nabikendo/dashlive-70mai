@@ -1,3 +1,16 @@
+## DashLive 1.14.0
+
+Layout novo e vidro nos cartões: a Estrada vira a tela principal, estilo painel de carro moderno.
+
+- **Estrada em tela cheia.** O app abre direto na cena 3D ao redor do carro (ajuste "Abrir na Estrada", desligável em Ajustes → Tela). Um toque no botão principal troca cena ↔ vídeo grande.
+- **Cartões de vidro flutuantes.** Estado da câmera, câmera principal, carro (OBD2) e atualização por cima da cena/vídeo, com vidro LiquidGlass desligável e desligado sozinho no modo economia.
+- **Barra de baixo enxuta.** Poucos botões grandes: Estrada/Vídeo, Câmeras, Reconectar, Tela cheia e Ajustes. No celular, só ícones e sem cartões.
+- **Ferramentas atualizadas por dentro** (AGP 9.5.3, Kotlin 2.5, Filament 1.82) para caber o vidro. Nenhuma permissão nova.
+
+Honestidade da cena: ela desenha só o que a detecção/GPS/OBD sabem — sem veículo detectado, a rua fica limpa, nenhum carro é inventado. A câmera entrega um vídeo por vez, então lados e traseira ao mesmo tempo ainda não existem.
+
+Limitações conhecidas: esta versão ainda NÃO foi testada no carro nem em aparelho real — publicada por decisão do dono antes do teste. A validação foi local (143 testes) e no CI da main. Se algo falhar na Estrada, no vidro, no OBD ou nos alertas, avise.
+
 ## DashLive 1.13.0
 
 Padronização completa, a mesma rodada dos outros aplicativos: tela mais fluida, ajustes completos e mais privacidade.
