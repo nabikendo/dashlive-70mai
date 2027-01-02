@@ -106,6 +106,32 @@ class OsmMap(
             out[2] = atan2(x1 - x0, y1 - y0)
         }
 
+        /** Quanto a rua vira em cada ponto do mapa (rad; + = direita). */
+        private val kinks by lazy {
+            val o = FloatArray(3)
+            FloatArray(count) { i ->
+                if (i == 0 || i == count - 1) 0f
+                else { at(s[i] - 1e-3f, o); val before = o[2]; at(s[i] + 1e-3f, o); signedAngle(o[2], before) }
+            }
+        }
+
+        /**
+         * Quanto a rua vira (rad por metro; + = direita) em volta de [d]; 1 ÷ isto é o raio da curva. O mapa desenha
+         * curvas com retas, então o giro está todo nos pontos: aqui cada um é espalhado pela rua até a metade do
+         * caminho para o vizinho mais perto. Sem isso, toda curva pareceria uma sequência de esquinas.
+         */
+        fun bend(d: Float): Float {
+            var sum = 0f
+            for (i in 1 until count - 1) {
+                if (abs(s[i] - d) > BEND_HALF + MAX_SPREAD) continue
+                val corner = abs(kinks[i]) > CORNER_RAD
+                val half = if (corner) BEND_HALF else (minOf(s[i] - s[i - 1], s[i + 1] - s[i]) / 2f).coerceIn(0.5f, MAX_SPREAD)
+                val inside = minOf(d + BEND_HALF, s[i] + half) - maxOf(d - BEND_HALF, s[i] - half)
+                if (inside > 0f) sum += kinks[i] * inside / (2f * half)
+            }
+            return sum / (2f * BEND_HALF)
+        }
+
         /** Distância ao longo do trecho do ponto (x, y) projetado, e quão longe ele fica do trecho. */
         fun project(x: Float, y: Float): Pair<Float, Float> {
             var best = Float.MAX_VALUE
@@ -236,31 +262,41 @@ class OsmMap(
         return Corridor(xy, s, segWay, segRev)
     }
 
-    /** Curva à frente: a que distância começa, para que lado (direita = true) e quantos graus. */
-    class Turn(val dist: Float, val right: Boolean, val deg: Float)
+    /**
+     * Curva à frente: a que distância do carro começa, para que lado (direita = true), quantos graus vira e o raio
+     * (m) na parte mais fechada.
+     */
+    class Turn(val dist: Float, val right: Boolean, val deg: Float, val radiusM: Float)
 
     /** Ponto do mapa à frente, na rota, e a que distância do carro. */
     class Ahead(val dist: Float, val kind: PointKind)
 
     /**
-     * Primeira mudança de rumo de pelo menos [minDeg] à frente do carro (até [within] m), comparando o
-     * rumo a cada [step] m com o rumo do carro. Pega curvas suaves e as de cruzamento. [from] = onde o
-     * carro está no trecho: a distância devolvida é a partir dele.
+     * As curvas à frente do carro (até [within] m), em ordem: trechos em que a rua vira para um lado só, [minDeg] no
+     * total ou mais. Pega as curvas largas e as esquinas. [from] = onde o carro está no trecho: as distâncias são a
+     * partir dele.
      */
-    fun nextTurn(c: Corridor, minDeg: Float = 30f, within: Float = 250f, step: Float = 5f, from: Float = 0f): Turn? {
-        val out = FloatArray(3)
-        c.at(from, out)
-        val h0 = out[2]
-        val minRad = Math.toRadians(minDeg.toDouble()).toFloat()
-        val lim = minOf(within, c.end - from)
-        var d = step
-        while (d <= lim) {
-            c.at(from + d, out)
-            val diff = signedAngle(out[2], h0)
-            if (abs(diff) >= minRad) return Turn(d, diff > 0, abs(diff) * 180f / PI.toFloat())
-            d += step
+    fun turns(c: Corridor, within: Float = 250f, from: Float = 0f, minDeg: Float = 30f): List<Turn> {
+        val found = ArrayList<Turn>()
+        var start = 0f; var last = 0f; var sum = 0f; var peak = 0f
+        fun close() {
+            val deg = Math.toDegrees(abs(sum).toDouble()).toFloat()
+            if (deg >= minDeg) found += Turn(start, sum > 0, deg, 1f / peak)
+            sum = 0f; peak = 0f
         }
-        return null
+        var d = 0f
+        while (d <= within || sum != 0f) { // a curva que começou dentro do alcance vai até o fim dela
+            val b = if (from + d < c.end) c.bend(from + d) else 0f
+            if (abs(b) >= MIN_BEND) {
+                if (b * sum < 0f) close()
+                if (sum == 0f) start = d
+                sum += b * TURN_STEP
+                peak = maxOf(peak, abs(b))
+                last = d
+            } else if (sum != 0f && d - last > TURN_HOLE) close()
+            d += TURN_STEP
+        }
+        return found
     }
 
     /**
@@ -276,24 +312,35 @@ class OsmMap(
         return res.sortedBy { it.dist }
     }
 
-    /** Frase curta do que vem à frente (curva, radar, semáforo, lombada), ou null se não há nada. */
-    fun describeAhead(c: Corridor, from: Float = 0f): String? = describe(nextTurn(c, from = from), nextPoints(c, from = from))
-
     companion object {
         /** Frase curta do que vem à frente, a partir da próxima curva e dos pontos; null se não há nada. */
         fun describe(turn: Turn?, pts: List<Ahead>): String? {
             val parts = ArrayList<String>()
-            turn?.let { parts += "curva à ${if (it.right) "direita" else "esquerda"} em ${it.dist.roundToInt()} m" }
+            turn?.let { parts += "curva à ${if (it.right) "direita" else "esquerda"} em ${tens(it.dist)} m" }
             // radares: quantos há à frente e a que distância está o próximo
             val radars = pts.filter { it.kind == PointKind.RADAR }
-            if (radars.size == 1) parts += "radar em ${radars[0].dist.roundToInt()} m"
-            else if (radars.size > 1) parts += "${radars.size} radares, o próximo em ${radars[0].dist.roundToInt()} m"
+            if (radars.size == 1) parts += "radar em ${tens(radars[0].dist)} m"
+            else if (radars.size > 1) parts += "${radars.size} radares, o próximo em ${tens(radars[0].dist)} m"
             for ((kind, name) in listOf(PointKind.SIGNAL to "semáforo", PointKind.BUMP to "lombada")) {
-                pts.firstOrNull { it.kind == kind }?.let { parts += "$name em ${it.dist.roundToInt()} m" }
+                pts.firstOrNull { it.kind == kind }?.let { parts += "$name em ${tens(it.dist)} m" }
             }
             return if (parts.isEmpty()) null else parts.joinToString(" • ")
         }
 
+        /** Distância para mostrar: de 10 em 10 m (o GPS erra mais que isso, e assim o número não fica tremendo). */
+        fun tens(m: Float) = ((m / 10f).roundToInt() * 10).coerceAtLeast(10)
+
+        /** Mede a curva em 25 m de rua: em menos que isso, o erro do próprio desenho do mapa vira curva. */
+        private const val BEND_HALF = 12.5f
+        /** Até onde (m) o giro de um ponto se espalha para cada lado. */
+        private const val MAX_SPREAD = 40f
+        /** Dobra de um ponto só (rad, 30°): é uma esquina, não uma curva larga desenhada com poucos pontos. */
+        private const val CORNER_RAD = 0.52f
+        /** Mais aberta que isto (raio de 450 m), a rua conta como reta. */
+        private const val MIN_BEND = 1f / 450f
+        private const val TURN_STEP = 5f
+        /** Pedaço reto (m) que ainda é a mesma curva. */
+        private const val TURN_HOLE = 25f
         const val M_PER_DEG_LAT = 110_540.0
         const val M_PER_DEG_LON = 111_320.0
 

@@ -1,10 +1,10 @@
 package com.dashlive.app.adas
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import com.dashlive.app.EgoSpeed
+import com.dashlive.app.Sounds
 import com.dashlive.app.Tracked
 
 /** O que a tela mostra do ADAS: aviso de colisão e de saída de faixa. */
@@ -17,17 +17,13 @@ class AdasState(val fcw: FcwResult, val ldw: LdwResult) {
  * - FCW recebe os objetos já acompanhados pelo RoadTracker, na MESMA thread do detector (`detectExec`).
  * - LDW usa o MESMO quadro (Bitmap 480×270 do TextureView) com a detecção de faixa sem modelo
  *   ([LaneFinder]): poucos ms, funciona em qualquer aparelho (o TwinLiteNet não deu 5 FPS no tablet).
- * Som na HandlerThread do [AdasAlert]; o resultado vai para a tela pelo [listener] (thread principal).
+ * O som sai pelo [Sounds]; o resultado vai para a tela pelo [listener] (thread principal).
  * Criado no onCreate da MainActivity e fechado no onDestroy.
  */
-class AdasEngine(context: Context, val config: AdasConfig) {
+class AdasEngine(val config: AdasConfig, private val sounds: Sounds) {
     private val fcw = FcwLogic()
     private val finder = LaneFinder()
     private val ldw = LdwLogic()
-    private val alert = AdasAlert(context)
-
-    /** Aviso de limite de velocidade (radar = false) ou de radar à frente (radar = true), com o volume do ADAS. */
-    fun playSpeedAlert(radar: Boolean) = alert.playSpeed(config.volume, radar)
     private val main = Handler(Looper.getMainLooper())
     private var fcwActive = false
     private var ldwActive = false
@@ -51,7 +47,7 @@ class AdasEngine(context: Context, val config: AdasConfig) {
         fcw.sensitivity = config.sensitivity
         fcw.delayS = delayS
         val r = fcw.update(objs, ego, nowMs)
-        r.sound?.let { alert.play(it, config.volume) }
+        r.sound?.let(sounds::collision)
         lastFcw = r
         post()
     }
@@ -88,7 +84,7 @@ class AdasEngine(context: Context, val config: AdasConfig) {
         ldw.sensitivity = config.sensitivity
         ldw.xOffsetPx = xOff
         val r = ldw.update(lanes, egoKmh, tl, tr, nowMs)
-        r.sound?.let { alert.playLdw(it, config.volume) }
+        r.sound?.let(sounds::lane)
         lastLdw = r
         post()
     }
@@ -106,8 +102,5 @@ class AdasEngine(context: Context, val config: AdasConfig) {
         main.post { listener?.invoke(s) }
     }
 
-    fun close() {
-        listener = null
-        alert.release()
-    }
+    fun close() { listener = null }
 }

@@ -40,8 +40,8 @@ class RouteTracker {
         val lanes: Int,
         /** Limite de velocidade da rua (km/h), ou null se o mapa não diz. */
         val limitKmh: Int?,
-        /** Próxima curva, ou null. */
-        val turn: OsmMap.Turn?,
+        /** Curvas, em ordem de distância. */
+        val turns: List<OsmMap.Turn>,
         /** Radar, semáforo, lombada... em ordem de distância. */
         val points: List<OsmMap.Ahead>,
     ) {
@@ -52,7 +52,7 @@ class RouteTracker {
         val streetText: String get() = "$street • $lanes faixa" + (if (lanes > 1) "s" else "")
 
         /** "curva à direita em 120 m • radar em 280 m", ou null se não há nada. */
-        val aheadText: String? get() = OsmMap.describe(turn, points)
+        val aheadText: String? get() = OsmMap.describe(turns.firstOrNull(), points)
     }
 
     /** Trecho mais comprido que o do desenho: o radar a 300 m tem de caber nele. */
@@ -173,7 +173,7 @@ class RouteTracker {
             street = w.tags["name"] ?: w.tags["ref"] ?: "rua sem nome",
             lanes = c.lanesAhead(seg),
             limitKmh = SpeedLimit.of(w.tags, c.segRev[seg]),
-            turn = m.nextTurn(c, from = carS),
+            turns = m.turns(c, within = WARN_M, from = carS),
             points = m.nextPoints(c, within = WARN_M, from = carS),
         )
     }

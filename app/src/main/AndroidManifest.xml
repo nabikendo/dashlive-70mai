@@ -34,6 +34,10 @@
 
     <queries>
         <package android:name="com.andrerinas.headunitrevived" />
+        <!-- Voz dos avisos da rua (sintetizador do próprio Android) -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application

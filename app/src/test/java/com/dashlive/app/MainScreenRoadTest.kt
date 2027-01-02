@@ -1,6 +1,7 @@
 package com.dashlive.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,16 +46,34 @@ class MainScreenRoadTest {
         return ShadowToneGenerator.getPlayedTones().size.also { ShadowToneGenerator.reset() }
     }
 
+    /** Sem os sons da rua, o aviso na tela continua. */
+    @Test fun somDoLimiteDesligadoContinuaAvisandoNaTela() {
+        saveMap()
+        val s = MainScreen(prefs = mapOf("alert_speed_radar" to false))
+        s.gps(lat(0.0), LON0, 60f, 0f)
+        s.until { s.road.street.orEmpty().contains("Avenida A") }
+        beeps()
+        s.drive(0.0, 4, 60f)
+        assertEquals("Acima do limite", s.notice?.title)
+        assertEquals(0, beeps())
+        s.close()
+    }
+
     private fun limitFollowsTheRoad(style: String) {
         saveMap()
         val s = MainScreen(prefs = mapOf("roadStyle" to style))
         s.gps(lat(0.0), LON0, 60f, 0f)
-        assertTrue("o mapa guardado não carregou", s.until { s.road.mapStatus.orEmpty().contains("Avenida A") })
-        var y = s.drive(0.0, 6, 60f)
-        assertTrue("'${s.road.mapStatus}'", s.road.mapStatus!!.startsWith("ACIMA DE 40 km/h"))
+        assertTrue("o mapa guardado não carregou", s.until { s.road.street.orEmpty().contains("Avenida A") })
+        var y = s.drive(0.0, 3, 60f)
+        assertEquals("Máximo 40 km/h", s.notice?.detail)
+        y = s.drive(y, 3, 60f)
+        assertEquals(40, s.road.limitKmh)
+        assertTrue(s.road.overLimit)
         assertTrue("devia ter apitado", beeps() > 0)
         y = s.drive(y, 8, 60f) // passa de y = 200: agora o limite é 80
-        assertTrue("'${s.road.mapStatus}'", s.road.mapStatus!!.startsWith("limite 80 km/h"))
+        assertEquals(80, s.road.limitKmh)
+        assertFalse(s.road.overLimit)
+        assertNull(s.notice)
         beeps() // os de antes da placa de 80
         s.drive(y, 10, 60f)
         assertEquals("apitou por um limite antigo", 0, beeps())
@@ -70,7 +89,7 @@ class MainScreenRoadTest {
         saveMap()
         val s = MainScreen(prefs = mapOf("roadStyle" to "video"))
         s.gps(lat(0.0), LON0, 60f, 0f)
-        s.until { s.road.mapStatus.orEmpty().contains("Avenida A") }
+        s.until { s.road.street.orEmpty().contains("Avenida A") }
         s.drive(0.0, 3, 60f)
         s.advance(4_500) // a última velocidade ainda vale por 4 s
         beeps()
@@ -85,11 +104,11 @@ class MainScreenRoadTest {
         saveMap()
         val s = MainScreen(prefs = mapOf("roadStyle" to "video"))
         s.gps(lat(0.0), LON0, 36f, 0f)
-        s.until { s.road.mapStatus.orEmpty().contains("Avenida A") }
+        s.until { s.road.street.orEmpty().contains("Avenida A") }
         s.leave(); s.advance(5000); s.comeBack(); s.advance(1000)
-        assertTrue("'${s.road.mapStatus}'", !s.road.mapStatus.orEmpty().contains("Avenida A"))
+        assertFalse("'${s.road.street}'", s.road.street.orEmpty().contains("Avenida A"))
         s.gps(lat(30.0), LON0, 36f, 0f); s.advance(500)
-        assertTrue("'${s.road.mapStatus}'", s.road.mapStatus!!.contains("Avenida A"))
+        assertTrue("'${s.road.street}'", s.road.street!!.contains("Avenida A"))
         s.close()
     }
 

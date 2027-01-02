@@ -39,6 +39,32 @@ class LineSmoothTest {
         assertEquals(6f, xy[2], 0f)
     }
 
+    /** Reta de 180 m e uma curva com pontos a cada 47 m: o começo da curva ia 50 m para trás, e a rua 9 m para o lado. */
+    @Test
+    fun comecoDaCurvaNaoSaiDoLugar() {
+        val curve = FloatArray(16)
+        curve[1] = -100f
+        for (i in 0..5) {
+            val a = Math.PI / 2 * i / 5
+            curve[2 + i * 2] = (150 * (1 - Math.cos(a))).toFloat()
+            curve[3 + i * 2] = (80 + 150 * Math.sin(a)).toFloat()
+        }
+        curve[14] = 450f; curve[15] = 230f
+        val before = curve.copyOf()
+        smoothLine(curve)
+        for (i in 0 until 8) {
+            val d = kotlin.math.hypot(curve[i * 2] - before[i * 2], curve[i * 2 + 1] - before[i * 2 + 1])
+            assertTrue("o ponto $i andou $d m", d <= 1.51f)
+        }
+    }
+
+    @Test
+    fun pontosRepetidosNaoQuebram() {
+        val xy = floatArrayOf(0f, 0f, 5f, 5f, 5f, 5f, 9f, 0f)
+        smoothLine(xy)
+        assertTrue(xy.all { it.isFinite() })
+    }
+
     /** Maior salto (em m) entre dois pontos seguidos; quanto menor, mais suave. */
     private fun maxJump(xy: FloatArray): Float {
         var m = 0f

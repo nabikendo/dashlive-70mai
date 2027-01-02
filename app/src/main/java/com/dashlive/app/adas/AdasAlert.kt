@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Handler
 import android.os.HandlerThread
+import com.dashlive.app.Beep
 
 /**
  * Bipes do ADAS com ToneGenerator (sem arquivos de som), numa HandlerThread própria — nunca na
@@ -49,13 +50,19 @@ class AdasAlert(context: Context) {
         }
     }
 
-    /** Limite de velocidade passado = 1 bipe; radar à frente = 2 bipes curtos. */
-    fun playSpeed(volume: Int, radar: Boolean) {
+    /** Limite de velocidade passado = 1 bipe; radar à frente = 2 bipes curtos; o carro da frente andou = 2 agudos. */
+    fun play(beep: Beep, volume: Int) {
         h.post {
             if (volume <= 0 || audio?.ringerMode == AudioManager.RINGER_MODE_SILENT) return@post
             val g = generator(volume) ?: return@post
-            g.startTone(ToneGenerator.TONE_PROP_BEEP2, 120)
-            if (radar) h.postDelayed({ tone?.startTone(ToneGenerator.TONE_PROP_BEEP2, 120) }, 220)
+            when (beep) {
+                Beep.LIMIT -> g.startTone(ToneGenerator.TONE_PROP_BEEP2, 120)
+                Beep.RADAR -> {
+                    g.startTone(ToneGenerator.TONE_PROP_BEEP2, 120)
+                    h.postDelayed({ tone?.startTone(ToneGenerator.TONE_PROP_BEEP2, 120) }, 220)
+                }
+                Beep.LEAD_MOVED -> g.startTone(ToneGenerator.TONE_PROP_ACK, 300)
+            }
         }
     }
 

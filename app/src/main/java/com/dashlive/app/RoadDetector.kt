@@ -36,8 +36,8 @@ class RoadDetector(context: Context) {
 
     val available: Boolean get() = detector != null
 
-    /** Quando a última placa de PARE perto foi vista (ms, relógio elapsedRealtime); 0 = nunca. */
-    @Volatile var stopSignSeenAt: Long = 0L
+    /** Placa de PARE perto (relógio elapsedRealtime). */
+    val stopSign = StopSign()
 
     /** [bmp] = a imagem analisada; [region] = que pedaço do quadro ela é (as caixas saem em frações do quadro inteiro). */
     fun detect(bmp: Bitmap, region: Region = Region.ALL): List<Seen> {
@@ -50,7 +50,7 @@ class RoadDetector(context: Context) {
             val cat = det.categories.firstOrNull() ?: continue
             // placa de PARE (COCO "stop sign"): não é veículo; só avisa que há um PARE à frente
             if (cat.label.lowercase() == "stop sign") {
-                if (cat.score >= 0.5f && det.boundingBox.height() / h * rh >= STOP_MIN_H) stopSignSeenAt = android.os.SystemClock.elapsedRealtime()
+                if (cat.score >= 0.5f && det.boundingBox.height() / h * rh >= STOP_MIN_H) stopSign.seen(android.os.SystemClock.elapsedRealtime())
                 continue
             }
             val kind = when (cat.label.lowercase()) {

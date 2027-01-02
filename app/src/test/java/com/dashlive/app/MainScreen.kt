@@ -6,9 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.location.Location
 import android.location.LocationManager
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ScrollView
+import com.dashlive.app.adas.AdasOverlayView
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -38,6 +43,9 @@ internal class MainScreen(
     val controller: ActivityController<MainActivity>
     val activity: MainActivity get() = controller.get()
     val road: RoadView get() = activity.findViewById(R.id.roadView)
+    val overlay: AdasOverlayView get() = activity.findViewById(R.id.adasOverlay)
+    /** O aviso grande da rua que está na tela agora. */
+    val notice: Notice? get() = overlay.notice
 
     init {
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -99,13 +107,23 @@ internal class MainScreen(
     val dialog: Dialog? get() = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }
 
     /** Desenha a tela inteira (sem os diálogos) num bitmap. */
-    fun draw(): Bitmap {
-        val v = activity.window.decorView
-        return Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { v.draw(Canvas(it)) }
-    }
+    fun draw(): Bitmap = draw(activity.window.decorView)
+
+    private fun draw(v: View): Bitmap =
+        Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { v.draw(Canvas(it)) }
 
     /** Guarda a imagem da tela em `app/build/telas/<name>.png`, para conferir com os olhos. */
-    fun save(name: String): Bitmap = draw().also { bmp ->
+    fun save(name: String): Bitmap = draw().also { store(it, name) }
+
+    /** Guarda o diálogo aberto, com tudo o que só se vê rolando. */
+    fun saveDialog(name: String) {
+        fun scroll(v: View): View? = if (v is ScrollView) v.getChildAt(0) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { scroll(g.getChildAt(it)) } }
+        val decor = dialog!!.window!!.decorView
+        val bmp = draw(scroll(decor) ?: decor)
+        store(Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888).also { Canvas(it).apply { drawColor(Color.rgb(0x1C, 0x1C, 0x1E)); drawBitmap(bmp, 0f, 0f, null) } }, name)
+    }
+
+    private fun store(bmp: Bitmap, name: String) {
         val dir = File(System.getProperty("dashlive.telas") ?: "build/telas").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

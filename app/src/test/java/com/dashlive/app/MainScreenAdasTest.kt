@@ -31,7 +31,7 @@ class MainScreenAdasTest {
             val road = s.road.distanceOf(id)
             assertTrue("o objeto do aviso não está na Estrada", road != null)
             // o número da faixa é o da etiqueta da Estrada, e os dois são o que o rastreador mediu
-            assertTrue(AdasOverlayView.message(r, road).contains(" a ${Math.round(road!!)} m"))
+            assertTrue(AdasOverlayView.message(r, road).second!!.contains(" a ${Math.round(road!!)} m"))
             assertEquals(r.target!!.obj.distanceM, road, 1.5f)
             seen += Math.round(road)
         }
@@ -44,9 +44,9 @@ class MainScreenAdasTest {
             AdasOverlayView.message(
                 FcwResult(level, FcwTarget(Tracked(1, kind, 0f, 0f, 0.1f, 0.1f, 12.4f, 0f), left, 0.8f), null, close), shown,
             )
-        assertEquals("FREIE!  •  carro a 12 m  •  0,6 s", say(FcwLevel.CRITICAL, Kind.CAR, 0.6f))
-        assertEquals("Atenção  •  moto a 12 m  •  1,2 s", say(FcwLevel.ATTENTION, Kind.MOTORCYCLE, 1.2f))
-        assertEquals("Pessoa à frente  •  pessoa a 12 m  •  2,0 s", say(FcwLevel.INFO, Kind.PERSON, 2f))
-        assertEquals("Muito perto  •  caminhão a 11 m  •  0,8 s", say(FcwLevel.INFO, Kind.TRUCK, null, close = true, shown = 11.2f))
+        assertEquals("FREIE!" to "carro a 12 m • 0,6 s", say(FcwLevel.CRITICAL, Kind.CAR, 0.6f))
+        assertEquals("Atenção" to "moto a 12 m • 1,2 s", say(FcwLevel.ATTENTION, Kind.MOTORCYCLE, 1.2f))
+        assertEquals("Pessoa à frente" to "pessoa a 12 m • 2,0 s", say(FcwLevel.INFO, Kind.PERSON, 2f))
+        assertEquals("Muito perto" to "caminhão a 11 m • 0,8 s", say(FcwLevel.INFO, Kind.TRUCK, null, close = true, shown = 11.2f))
     }
 }

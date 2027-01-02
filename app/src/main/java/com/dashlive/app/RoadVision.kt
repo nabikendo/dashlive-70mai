@@ -36,12 +36,13 @@ internal class Frame(
 internal class RoadVision(
     private val context: Context,
     private val config: AdasConfig,
+    sounds: Sounds,
     /** Objetos acompanhados, quadros analisados por segundo e se é a lente de trás. */
     private val onObjects: (objs: List<Tracked>, fps: Int, rear: Boolean) -> Unit,
     /** Por que não há detecção. */
     private val onProblem: (String) -> Unit,
 ) {
-    val adas = AdasEngine(context, config)
+    val adas = AdasEngine(config, sounds)
 
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -65,8 +66,7 @@ internal class RoadVision(
     val busy: Boolean get() = working.get()
 
     /** Há uma placa de PARE perto. */
-    val stopAhead: Boolean
-        get() = detector?.stopSignSeenAt?.let { it > 0 && SystemClock.elapsedRealtime() - it < 2000 } == true
+    val stopAhead: Boolean get() = detector?.stopSign?.ahead(SystemClock.elapsedRealtime()) == true
 
     /** Analisa um quadro. O Bitmap pode ser usado de novo quando [busy] voltar a falso. */
     fun look(f: Frame) {

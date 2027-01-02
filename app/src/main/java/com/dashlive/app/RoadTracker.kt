@@ -71,7 +71,10 @@ class Tracked(
     val shown: Boolean = true,
     /** Continua lá: foi visto numa das duas últimas passadas que podiam vê-lo. */
     val current: Boolean = true,
-)
+) {
+    /** É um veículo na frente do seu carro, no seu caminho e no mesmo sentido: pode ser o "carro da frente". */
+    val inPath: Boolean get() = kind.motor && !oncoming && abs(lateralM) < RoadTracker.EGO_HALF_M
+}
 
 /**
  * Mede se um objeto está crescendo na imagem, ou seja, chegando perto. A taxa de crescimento da altura

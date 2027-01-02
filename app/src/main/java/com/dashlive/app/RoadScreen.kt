@@ -41,8 +41,10 @@ internal class RoadScreen(
     /** O app está na frente (entre [onStart] e [onStop]). */
     private var visible = false
 
+    /** Bipes e voz. */
+    val sounds = Sounds(a, config, onNoVoice = { toast("Este aparelho não tem uma voz em português instalada. Os avisos continuam com bipes.") })
     /** Detector, objetos acompanhados e avisos de colisão e de faixa. */
-    val vision = RoadVision(a, config, onObjects = ::onObjects, onProblem = { if (open) b.roadView.message = it })
+    val vision = RoadVision(a, config, sounds, onObjects = ::onObjects, onProblem = { if (open) b.roadView.message = it })
     /** Rua, limite e o que vem à frente. */
     private val map = RoadMap(
         load = { lat, lon -> OsmClient.load(a, cm, lat, lon) },
@@ -53,8 +55,8 @@ internal class RoadScreen(
     val trips = Trips(a, handler, onPoint = ::onReplayPoint, onChanged = ::onReplayChanged, toast = toast)
     private val gps = Gps(a, ::onFix)
     private val lastPosition by lazy { LastPosition(a) }
-    private val speedAlarm = SpeedAlarm()
-    private val radarAlarm = RadarAlarm()
+    /** Avisos grandes da rua: radar, limite, curva, lombada, PARE e o carro da frente que andou. */
+    private val notices = RoadNotices()
 
     init {
         b.road3d.route = map.route
@@ -115,12 +117,13 @@ internal class RoadScreen(
         if (open) b.roadView.message = when {
             !searching && !demo -> null // o aviso de Wi-Fi já está na tela
             video.native -> "Procurando veículos…"
-            else -> "A simulação precisa do player nativo"
+            else -> "Com este vídeo não dá para detectar os veículos"
         }
     }
 
     fun onStart() {
         visible = true
+        sounds.prepare()
         route?.start()
         restart()
         syncGps()
@@ -140,6 +143,7 @@ internal class RoadScreen(
     fun close() {
         b.road3d.destroy()
         vision.close()
+        sounds.close()
         trips.close()
     }
 
@@ -161,12 +165,13 @@ internal class RoadScreen(
     fun onLensSwitch() { if (!demo) clearWarnings() }
 
     private fun clearWarnings() {
+        lead = null
         b.adasOverlay.show(AdasState.NONE)
         vision.reset()
     }
 
     /** Os avisos mudaram nos Ajustes. */
-    fun onWarningsChanged() { syncGps(); restart() }
+    fun onWarningsChanged() { sounds.prepare(); syncGps(); restart() }
 
     // ---------------------------------------------------------------- cena: 3D, desenhada ou sobre o vídeo
 
@@ -216,35 +221,36 @@ internal class RoadScreen(
         }
     }
 
-    /** Anda no mapa e atualiza a rua, o limite e os avisos sonoros. */
+    /** Anda no mapa e atualiza a rua, o limite, os avisos da rua e os sons deles. */
     private fun drive() {
         val now = SystemClock.elapsedRealtime()
         if (now - dayCheckedAt > 60_000) updateDay()
         // anda no mapa aqui também, e não só na cena 3D: no estilo "sobre o vídeo" o 3D está parado
         val speed = b.roadView.speedKmh
         map.advance(speed)
-        val street = map.route.info
-        val limit = street?.limitKmh
-        // ordem de importância (o fim é cortado com "…" se não couber): avisos, o que vem à frente, a rua
-        val base = listOfNotNull(
+        val road = map.route.info
+        // na reprodução de uma viagem a velocidade é a gravada, mas a câmera mostra o agora: não combinam
+        val live = !trips.replaying
+        val front = lead?.takeIf { live && config.leadMoved && now - leadAt < 1500 }
+        val n = notices.update(now, speed, road, front, stopSign = live && vision.stopAhead)
+        b.adasOverlay.notice = n.notice
+        for (c in n.cues) if (c.beep == Beep.LEAD_MOVED || config.speedSounds) sounds.play(c)
+        b.roadView.limitKmh = road?.limitKmh
+        b.roadView.overLimit = notices.overLimit
+        b.roadView.street = listOfNotNull(
             if (heat() >= 3) "aparelho quente, detecção reduzida" else null,
-            if (vision.stopAhead) "PARE à frente" else null,
-            street?.aheadText,
-            street?.streetText ?: map.status,
-        ).joinToString(" • ")
-        // avisos sonoros: passou do limite (um bipe) e radar que se aproxima (dois bipes)
-        if (speedAlarm.update(now, speed, limit)) vision.adas.playSpeedAlert(radar = false)
-        if (radarAlarm.update(street?.radarM)) vision.adas.playSpeedAlert(radar = true)
-        b.roadView.mapStatus = when {
-            limit == null -> base
-            speed != null && speed > limit + 3 -> listOf("ACIMA DE $limit km/h", base).filter { it.isNotBlank() }.joinToString(" • ")
-            else -> listOf("limite $limit km/h", base).filter { it.isNotBlank() }.joinToString(" • ")
-        }
+            road?.streetText ?: map.status,
+        ).joinToString(" • ").ifEmpty { null }
+        b.roadView.ahead = road?.aheadText
         // teste: o carro "anda sozinho" pela rua do mapa; pede mais mapa quando sai da área
         if (demo && route == null && SystemClock.uptimeMillis() % 3000 < 90) map.route.carLatLon()?.let { map.feed(it.first, it.second) }
         // sem posição nova (túnel, garagem): não mostra velocidade velha
         if (gps.lost && !carFresh && !trips.replaying) b.roadView.speedKmh = null
     }
+
+    /** Distância (m) do carro da frente e quando foi vista. */
+    private var lead: Float? = null
+    private var leadAt = 0L
 
     private var hotTick = 0
     private var economyTick = 0
@@ -268,6 +274,8 @@ internal class RoadScreen(
     /** O que o detector viu, já acompanhado entre quadros (os mesmos objetos do aviso de colisão). */
     private fun onObjects(objs: List<Tracked>, fps: Int, rear: Boolean) {
         if (!open) return
+        lead = if (rear) null else objs.filter { it.inPath && it.confirmed }.minOfOrNull { it.distanceM }
+        leadAt = SystemClock.elapsedRealtime()
         b.roadView.message = null
         b.roadView.fps = fps
         b.roadView.rearView = rear

@@ -26,7 +26,22 @@ class AdasConfig(private val prefs: SharedPreferences) {
             .getOrDefault(Sensitivity.MEDIUM)
         set(v) = prefs.edit().putString("adas_sensitivity", v.name).apply()
 
-    /** Volume dos bipes, 0 a 100. */
+    /** Sons do limite de velocidade e do radar; desligados, o aviso na tela continua. */
+    var speedSounds: Boolean
+        get() = prefs.getBoolean("alert_speed_radar", true)
+        set(v) = prefs.edit().putBoolean("alert_speed_radar", v).apply()
+
+    /** Avisar que o carro da frente andou e você continua parado. */
+    var leadMoved: Boolean
+        get() = prefs.getBoolean("alert_lead_moved", true)
+        set(v) = prefs.edit().putBoolean("alert_lead_moved", v).apply()
+
+    /** Falar os avisos da rua em vez de bipar. */
+    var voice: Boolean
+        get() = prefs.getBoolean("alert_voice", false)
+        set(v) = prefs.edit().putBoolean("alert_voice", v).apply()
+
+    /** Volume dos bipes e da voz, 0 a 100. */
     var volume: Int
         get() = prefs.getInt("adas_volume", 60).coerceIn(0, 100)
         set(v) = prefs.edit().putInt("adas_volume", v.coerceIn(0, 100)).apply()

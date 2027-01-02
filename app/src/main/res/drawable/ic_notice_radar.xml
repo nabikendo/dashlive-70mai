@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Radar: câmera num poste -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M4,3H14.5C15.6,3 16.5,3.9 16.5,5V11C16.5,12.1 15.6,13 14.5,13H10.8V21.5H7.7V13H4C2.9,13 2,12.1 2,11V5C2,3.9 2.9,3 4,3ZM9.25,8m-2.9,0a2.9,2.9 0,1 1,5.8 0a2.9,2.9 0,1 1,-5.8 0Z" />
+    <path
+        android:pathData="M19,5L21.6,3.8M19.4,8H22.4M19,11L21.6,12.2"
+        android:strokeWidth="1.7"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

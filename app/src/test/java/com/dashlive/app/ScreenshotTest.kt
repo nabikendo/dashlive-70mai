@@ -2,6 +2,7 @@ package com.dashlive.app
 
 import android.view.View
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,6 +22,7 @@ class ScreenshotTest {
         val s = MainScreen(demo = demo, prefs = mapOf("adas_enabled" to true))
         before(s)
         s.advance(1500)
+        if (demo) assertTrue("a cena ficou vazia", s.until { s.road.objects > 0 })
         val bmp = s.save(name)
         assertEquals(s.activity.window.decorView.width, bmp.width)
         s.close()
@@ -34,6 +36,12 @@ class ScreenshotTest {
     @Test fun tabletCena() = shot("tablet_cena")
     @Test fun tabletSobreOVideo() = shot("tablet_sobre_o_video") { overVideo(it) }
     @Test fun tabletVideo() = shot("tablet_video", demo = false) { it.activity.findViewById<View>(R.id.btnRoad).performClick() }
+    @Test fun tabletAjustes() {
+        val s = MainScreen()
+        s.activity.findViewById<View>(R.id.btnSettings).performClick(); s.advance(300)
+        s.saveDialog("tablet_ajustes")
+        s.close()
+    }
     @Test @Config(sdk = [34], qualifiers = PHONE) fun celularCena() = shot("celular_cena")
     @Test @Config(sdk = [34], qualifiers = PHONE) fun celularSobreOVideo() = shot("celular_sobre_o_video") { overVideo(it) }
 }

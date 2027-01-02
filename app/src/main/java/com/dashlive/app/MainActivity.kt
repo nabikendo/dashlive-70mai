@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -71,7 +72,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(b.root)
         look.applyGlass(listOf(b.statusCard, b.infoCard, b.carCard, b.updateCard))
         look.hideSystemBars(b.root)
-        setUpLayout()
         setUpCamera()
         road = RoadScreen(
             this, b, prefs, handler, config, source, video, lens, cm, ::toast,
@@ -85,6 +85,7 @@ class MainActivity : AppCompatActivity() {
         )
         settings = SettingsDialog(this)
         updates = UpdateCard(this, b, cm, phone = { phone }, toast = ::toast)
+        setUpLayout()
         setUpButtons()
         refreshInfo()
         look.applyRefreshRate()
@@ -341,7 +342,8 @@ class MainActivity : AppCompatActivity() {
         b.sidePanel.visibility = if (phone || fullscreen) View.GONE else View.VISIBLE
         b.mainLabel.visibility = if (phone || fullscreen) View.GONE else View.VISIBLE
         // o painel da Estrada fica acima da barra de baixo ou, em tela cheia, do botão de sair
-        b.roadView.toggleLift = (if (fullscreen) 72f else 112f) * d
+        b.roadView.toggleLift = (if (fullscreen) 72f else if (phone) 92f else 112f) * d
+        b.roadView.showClock = fullscreen
         // barra de baixo: no celular, botões só com ícone (o nome fica na descrição de acessibilidade) e
         // relógio menor, para caber na largura
         for (i in 0 until b.dock.childCount) {
@@ -352,6 +354,7 @@ class MainActivity : AppCompatActivity() {
         b.clock.textSize = if (phone) 16f else 22f
         (b.dock.layoutParams as FrameLayout.LayoutParams).bottomMargin = ((if (phone) 8 else 16) * d).toInt()
         b.dock.requestLayout()
+        styleOverlay()
     }
 
     /**
@@ -372,20 +375,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Mensagem de estado em cima da Estrada: pílula pequena embaixo, para não cobrir a cena. */
+    /**
+     * O estado do vídeo: grande, no meio, sem a Estrada; com ela (só no celular, ver [showOverlay]), uma pílula no
+     * canto do selo "AO VIVO", que não aparece junto. Assim não cobre o painel nem os avisos.
+     */
     private fun styleOverlay() {
         val d = resources.displayMetrics.density
         val lp = b.overlay.layoutParams as FrameLayout.LayoutParams
         if (road.open) {
-            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            lp.bottomMargin = (128 * d).toInt() // acima da barra de baixo
+            lp.gravity = Gravity.TOP or Gravity.START
+            lp.setMargins((16 * d).toInt(), (14 * d).toInt(), 0, 0)
+            b.overlay.maxWidth = (290 * d).toInt()
+            b.overlay.ellipsize = TextUtils.TruncateAt.END
             b.overlay.textSize = 13f
             b.overlay.maxLines = 2
             b.overlay.setBackgroundResource(R.drawable.bg_pill)
             b.overlay.setPadding((16 * d).toInt(), (8 * d).toInt(), (16 * d).toInt(), (8 * d).toInt())
         } else {
             lp.gravity = Gravity.CENTER
-            lp.bottomMargin = 0
+            lp.setMargins(0, 0, 0, 0)
+            b.overlay.maxWidth = (420 * d).toInt()
+            b.overlay.ellipsize = null
             b.overlay.textSize = 18f
             b.overlay.maxLines = Int.MAX_VALUE
             b.overlay.background = null

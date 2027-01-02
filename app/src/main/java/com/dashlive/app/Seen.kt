@@ -13,5 +13,8 @@ class Seen(val kind: Kind, val score: Float, val l: Float, val t: Float, val r: 
 
 /** [heightM] = altura real da caixa do detector (moto e bicicleta sem o piloto), usada na distância. */
 enum class Kind(val heightM: Float) {
-    CAR(1.5f), TRUCK(3.0f), BUS(3.0f), MOTORCYCLE(1.2f), BICYCLE(1.1f), PERSON(1.7f),
+    CAR(1.5f), TRUCK(3.0f), BUS(3.0f), MOTORCYCLE(1.2f), BICYCLE(1.1f), PERSON(1.7f);
+
+    /** Anda no trânsito como o seu carro: serve de "carro da frente". */
+    val motor: Boolean get() = this != BICYCLE && this != PERSON
 }

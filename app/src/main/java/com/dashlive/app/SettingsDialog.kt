@@ -29,6 +29,7 @@ internal class SettingsDialog(private val a: MainActivity) {
     fun show() {
         val f = Form(a, a.look.accent)
         val warnings = warnings(f)
+        val street = street(f)
         val rear = rearCamera(f)
         val diagnostics = diagnostics(f)
         f.section("Sobre")
@@ -53,7 +54,7 @@ internal class SettingsDialog(private val a: MainActivity) {
             .setTitle("Ajustes")
             .setView(f.view)
             .setPositiveButton("Salvar") { _, _ ->
-                warnings(); diagnostics(); rear()
+                warnings(); street(); diagnostics(); rear()
                 a.onWarningsChanged()
                 screen(); security()
                 a.onLookChanged()
@@ -76,12 +77,27 @@ internal class SettingsDialog(private val a: MainActivity) {
         val sensitivity = f.radios(
             listOf(Sensitivity.LOW to "Baixa", Sensitivity.MEDIUM to "Média", Sensitivity.HIGH to "Alta"), config.sensitivity,
         )
-        val volume = f.slider(config.volume) { "Volume do aviso: $it" }
         return {
             config.enabled = fcw.isChecked || ldw.isChecked
             config.fcwEnabled = fcw.isChecked
             config.ldwEnabled = ldw.isChecked
             config.sensitivity = sensitivity()
+        }
+    }
+
+    private fun street(f: Form): () -> Unit {
+        f.section("Avisos na Estrada")
+        f.note("Radar, limite de velocidade, curva, lombada e placa de PARE aparecem grandes no alto da Estrada. Radar, limite, curva e lombada dependem do mapa.")
+        val speed = f.check("Som do limite de velocidade e do radar", config.speedSounds)
+        val moved = f.check("Avisar quando o carro da frente andar e eu continuar parado", config.leadMoved)
+        val voice = f.check("Falar os avisos da rua em vez de bipar", config.voice)
+        f.note("Colisão e saída de faixa são sempre bipe: uma frase demoraria demais.")
+        val volume = f.slider(config.volume) { "Volume dos bipes e da voz: $it" }
+        f.button("Ouvir um exemplo") { a.road.sounds.example(voice.isChecked, volume.progress) }
+        return {
+            config.speedSounds = speed.isChecked
+            config.leadMoved = moved.isChecked
+            config.voice = voice.isChecked
             config.volume = volume.progress
         }
     }
