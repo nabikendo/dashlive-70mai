@@ -70,6 +70,8 @@ internal class LiveVideo(
     private var frames = 0L
     private var framesSeen = 0L
     private var bmp: Bitmap? = null
+    /** Os últimos segundos do vídeo da câmera; continuam aqui se o vídeo cair. */
+    val recent = RecentVideo()
 
     val engineName: String
         get() = when {
@@ -168,6 +170,7 @@ internal class LiveVideo(
                     retry("Sem sinal da câmera: $msg")
                 }
             },
+            recent = recent,
         )
         player = p
         p.start()
@@ -261,22 +264,33 @@ internal class LiveVideo(
      * usado de novo na chamada seguinte.
      */
     fun frame(w: Int): Bitmap? {
-        val tv = b.textureView
-        if (!live || !native || !tv.isAvailable || tv.width == 0 || tv.height == 0 || width <= 0 || height <= 0) return null
-        // getBitmap() ignora a matriz de encaixe (setTransform): devolve o quadro inteiro da câmera esticado
-        // no tamanho pedido. Pedindo na proporção do vídeo, sai o quadro certo, sem recorte. A câmera do
-        // celular entrega na proporção do sensor: girada 90°, a proporção "de pé" é a inversa.
-        val turned = source.phoneCam && phoneTurn % 180 == 90
-        val rawW = if (turned) height else width
-        val rawH = if (turned) width else height
-        val h = (w.toFloat() * rawH / rawW).toInt().coerceAtLeast(2)
-        val raw = bmp?.takeIf { it.width == w && it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp = it }
-        if (runCatching { tv.getBitmap(raw) }.isFailure) return null
+        val raw = grab(w, bmp) ?: return null
+        bmp = raw
         // vídeo travado: olhar de novo a mesma imagem faria o que está nela parecer parado na frente do carro
         if (frames == framesSeen) return null
         framesSeen = frames
-        if (!source.phoneCam || phoneTurn == 0) return raw
-        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(phoneTurn.toFloat()) }, true)
+        return upright(raw)
+    }
+
+    /** A imagem de agora no tamanho do vídeo, num Bitmap só dela; null = não há imagem. */
+    fun photo(): Bitmap? = grab(if (turned) height else width, null)?.let(::upright)
+
+    /** A câmera do celular entrega na proporção do sensor: girada 90°, a proporção "de pé" é a inversa. */
+    private val turned get() = source.phoneCam && phoneTurn % 180 == 90
+
+    private fun upright(raw: Bitmap) = if (!source.phoneCam || phoneTurn == 0) raw
+    else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(phoneTurn.toFloat()) }, true)
+
+    private fun grab(w: Int, reuse: Bitmap?): Bitmap? {
+        val tv = b.textureView
+        if (!live || !native || !tv.isAvailable || tv.width == 0 || tv.height == 0 || width <= 0 || height <= 0) return null
+        // getBitmap() ignora a matriz de encaixe (setTransform): devolve o quadro inteiro da câmera esticado
+        // no tamanho pedido. Pedindo na proporção do vídeo, sai o quadro certo, sem recorte.
+        val rawW = if (turned) height else width
+        val rawH = if (turned) width else height
+        val h = (w.toFloat() * rawH / rawW).toInt().coerceAtLeast(2)
+        val raw = reuse?.takeIf { it.width == w && it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        return if (runCatching { tv.getBitmap(raw) }.isSuccess) raw else null
     }
 
     /** Distância focal em larguras da imagem; 0 = a da A200 (ou o celular não informa). */

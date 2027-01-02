@@ -54,7 +54,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var wifi: CameraWifi
     private lateinit var cameraState: CameraState
     internal lateinit var cameras: CameraMenu
-    private lateinit var video: LiveVideo
+    internal lateinit var video: LiveVideo
+    internal lateinit var captures: Captures
     internal lateinit var road: RoadScreen
     internal lateinit var car: CarPanel
 
@@ -73,9 +74,10 @@ class MainActivity : AppCompatActivity() {
         look.applyGlass(listOf(b.statusCard, b.infoCard, b.carCard, b.updateCard))
         look.hideSystemBars(b.root)
         setUpCamera()
+        captures = Captures(this, video, handler, ::toast)
         road = RoadScreen(
             this, b, prefs, handler, config, source, video, lens, cm, ::toast,
-            onChanged = ::onRoadChanged, onDay = ::applyBrightness,
+            onChanged = ::onRoadChanged, onDay = ::applyBrightness, onBrake = { captures.onBrake() },
         )
         car = CarPanel(
             this, b, prefs, handler, ::toast,
@@ -131,6 +133,8 @@ class MainActivity : AppCompatActivity() {
         // segurar o botão Estrada: reproduz uma viagem gravada (ou para a reprodução)
         b.btnRoad.setOnLongClickListener { road.trips.show(); true }
         b.btnChannel.setOnClickListener { cameras.show() }
+        b.btnPhoto.setOnClickListener { captures.photo() }
+        b.btnClip.setOnClickListener { captures.clip() }
         b.btnReload.setOnClickListener { video.start() }
         b.btnFullscreen.setOnClickListener { setFullscreen(true) }
         b.btnExitFs.setOnClickListener { setFullscreen(false) }
@@ -178,6 +182,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         visible = false
+        captures.onStop()
         handler.removeCallbacksAndMessages(null)
         cameraState.stop()
         lens.stop()
@@ -191,6 +196,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         road.close()
         lens.close()
+        captures.close()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -321,7 +327,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Celular (tela menor que 600 dp, ex.: S24 FE): a cena/vídeo em tela cheia e a barra de baixo
-     * só com ícones (Estrada/Vídeo, Câmeras, Reconectar, Tela cheia, Ajustes). Os cartões flutuantes
+     * só com ícones (Estrada/Vídeo, Câmeras, Foto, Salvar 30 s, Reconectar, Tela cheia, Ajustes). Os cartões flutuantes
      * somem; OBD, diagnóstico, atualização e Android Auto ficam nos Ajustes → Outros. No tablet os
      * cartões de vidro flutuam à direita e a barra mostra os nomes. No build de teste dá para ver
      * o modo celular no tablet: `--ez phoneUi true`.
@@ -344,14 +350,18 @@ class MainActivity : AppCompatActivity() {
         // o painel da Estrada fica acima da barra de baixo ou, em tela cheia, do botão de sair
         b.roadView.toggleLift = (if (fullscreen) 72f else if (phone) 92f else 112f) * d
         b.roadView.showClock = fullscreen
-        // barra de baixo: no celular, botões só com ícone (o nome fica na descrição de acessibilidade) e
-        // relógio menor, para caber na largura
+        // barra de baixo: no celular ou em janela estreita, botões só com ícone (o nome fica na descrição de
+        // acessibilidade) e relógio menor ou nenhum, para caber na largura
+        val window = resources.configuration.screenWidthDp
+        val icons = phone || window < 980
+        val slim = ((window - 180) / 7).coerceIn(44, 64)
         for (i in 0 until b.dock.childCount) {
             val btn = b.dock.getChildAt(i) as? LinearLayout ?: continue
-            btn.layoutParams = btn.layoutParams.apply { width = ((if (phone) 64 else if (btn == b.btnRoad) 152 else 104) * d).toInt() }
-            for (k in 0 until btn.childCount) (btn.getChildAt(k) as? TextView)?.visibility = if (phone) View.GONE else View.VISIBLE
+            btn.layoutParams = btn.layoutParams.apply { width = ((if (icons) slim else if (btn == b.btnRoad) 152 else 104) * d).toInt() }
+            for (k in 0 until btn.childCount) (btn.getChildAt(k) as? TextView)?.visibility = if (icons) View.GONE else View.VISIBLE
         }
-        b.clock.textSize = if (phone) 16f else 22f
+        b.clock.textSize = if (icons) 16f else 22f
+        b.clock.visibility = if (window < 490) View.GONE else View.VISIBLE
         (b.dock.layoutParams as FrameLayout.LayoutParams).bottomMargin = ((if (phone) 8 else 16) * d).toInt()
         b.dock.requestLayout()
         styleOverlay()

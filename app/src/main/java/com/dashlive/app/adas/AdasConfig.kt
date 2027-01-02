@@ -36,6 +36,11 @@ class AdasConfig(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("alert_lead_moved", true)
         set(v) = prefs.edit().putBoolean("alert_lead_moved", v).apply()
 
+    /** Salvar o vídeo sozinho quando o aviso de colisão manda frear. */
+    var brakeClip: Boolean
+        get() = prefs.getBoolean("adas_clip", true)
+        set(v) = prefs.edit().putBoolean("adas_clip", v).apply()
+
     /** Avisar motor quente, bateria fraca e tanque baixo (OBD2). */
     var carAlerts: Boolean
         get() = prefs.getBoolean("alert_car", true)

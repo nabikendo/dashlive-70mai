@@ -603,6 +603,34 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/btnPhoto"
+                style="@style/DockButton"
+                android:contentDescription="Tirar foto">
+
+                <ImageView
+                    style="@style/DockIcon"
+                    android:src="@drawable/ic_photo" />
+
+                <TextView
+                    style="@style/DockLabel"
+                    android:text="Foto" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btnClip"
+                style="@style/DockButton"
+                android:contentDescription="Salvar os últimos 30 segundos do vídeo">
+
+                <ImageView
+                    style="@style/DockIcon"
+                    android:src="@drawable/ic_clip" />
+
+                <TextView
+                    style="@style/DockLabel"
+                    android:text="Salvar 30 s" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/btnReload"
                 style="@style/DockButton"
                 android:contentDescription="Reconectar">

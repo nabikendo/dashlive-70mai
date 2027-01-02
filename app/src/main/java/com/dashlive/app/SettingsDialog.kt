@@ -77,7 +77,9 @@ internal class SettingsDialog(private val a: MainActivity) {
         val sensitivity = f.radios(
             listOf(Sensitivity.LOW to "Baixa", Sensitivity.MEDIUM to "Média", Sensitivity.HIGH to "Alta"), config.sensitivity,
         )
+        val clip = f.check("Salvar o vídeo na galeria quando o aviso mandar frear", config.brakeClip)
         return {
+            config.brakeClip = clip.isChecked
             config.enabled = fcw.isChecked || ldw.isChecked
             config.fcwEnabled = fcw.isChecked
             config.ldwEnabled = ldw.isChecked

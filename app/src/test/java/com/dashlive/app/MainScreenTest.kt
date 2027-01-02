@@ -31,6 +31,26 @@ class MainScreenTest {
         s.close()
     }
 
+    /** Todos os botões da barra inteiros na tela, cada um com área boa para o dedo. */
+    private fun barFits() {
+        val s = MainScreen()
+        val d = s.activity.resources.displayMetrics.density
+        val bar = s.activity.findViewById<ViewGroup>(R.id.dock)
+        assertTrue("a barra passa da tela", bar.left >= 0 && bar.right <= (bar.parent as View).width)
+        var x = 0
+        for (v in (0 until bar.childCount).map(bar::getChildAt).filter { it.visibility == View.VISIBLE }) {
+            assertTrue("${v.contentDescription ?: "relógio"}: ${v.left}..${v.right} de ${bar.width}", v.left >= x && v.right <= bar.width - bar.paddingRight)
+            if (v is ViewGroup) assertTrue("${v.contentDescription}: ${v.width / d} dp", v.width >= 43.5 * d && v.height >= 43.5 * d)
+            x = v.right
+        }
+        s.close()
+    }
+    @Test fun barraCabeNoTablet() = barFits()
+    @Test @Config(qualifiers = PHONE) fun barraCabeNoCelular() = barFits()
+    @Test @Config(qualifiers = "pt-rBR-w640dp-h800dp-288dpi") fun barraCabeNaMetadeDoTablet() = barFits()
+    @Test @Config(qualifiers = "pt-rBR-w960dp-h600dp-land-240dpi") fun barraCabeNoTabletPequeno() = barFits()
+    @Test @Config(qualifiers = "pt-rBR-w411dp-h384dp-450dpi") fun barraCabeNaMetadeDoCelular() = barFits()
+
     @Test fun trocaEntreEstradaEVideo() {
         val s = MainScreen()
         s.activity.findViewById<View>(R.id.btnRoad).performClick(); s.advance(200)

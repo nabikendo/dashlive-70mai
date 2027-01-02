@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.view.View
 import com.dashlive.app.adas.AdasConfig
 import com.dashlive.app.adas.AdasState
+import com.dashlive.app.adas.FcwLevel
 import com.dashlive.app.databinding.ActivityMainBinding
 import java.io.File
 import java.util.Calendar
@@ -34,6 +35,8 @@ internal class RoadScreen(
     private val onChanged: () -> Unit,
     /** A cena passou para o dia ou para a noite. */
     private val onDay: () -> Unit,
+    /** O aviso de colisão mandou frear. */
+    private val onBrake: () -> Unit,
 ) {
     /** A cena está na tela. */
     var open = false
@@ -77,7 +80,10 @@ internal class RoadScreen(
             prefs.edit().putString("roadDay", next).apply()
             updateDay()
         }
-        vision.adas.listener = { b.adasOverlay.show(it) }
+        vision.adas.listener = {
+            b.adasOverlay.show(it)
+            if (it.fcw.level == FcwLevel.CRITICAL && config.brakeClip) onBrake()
+        }
         b.adasOverlay.distanceOf = b.roadView::distanceOf
     }
 

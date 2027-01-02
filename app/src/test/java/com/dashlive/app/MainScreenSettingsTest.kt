@@ -38,7 +38,7 @@ class MainScreenSettingsTest {
 
     /** O valor de cada chave quando ninguém mexeu em nada. */
     private val defaults = mapOf<String, Any>(
-        "adas_enabled" to false, "adas_fcw_enabled" to false, "adas_ldw_enabled" to false,
+        "adas_enabled" to false, "adas_fcw_enabled" to false, "adas_ldw_enabled" to false, "adas_clip" to true,
         "adas_sensitivity" to "MEDIUM", "adas_volume" to 60, "autoRear" to false, "autoRearHold" to 3,
         "economyMode" to false, "dynamicTheme" to true, "liquidGlass" to true, "startRoad" to true,
         "screenPrivacy" to false, "vibrateButtons" to true, "nightDim" to true, "autoRoad" to true,
@@ -56,7 +56,7 @@ class MainScreenSettingsTest {
 
     @Test fun cadaCaixaGuardaASuaChave() {
         val boxes = mapOf(
-            "Aviso de colisão" to "adas_fcw_enabled", "Aviso de saída de faixa" to "adas_ldw_enabled",
+            "Aviso de colisão" to "adas_fcw_enabled", "Aviso de saída de faixa" to "adas_ldw_enabled", "Salvar o vídeo na galeria" to "adas_clip",
             "Mostrar a câmera de ré" to "autoRear", "Modo economia" to "economyMode", "Tema dinâmico" to "dynamicTheme",
             "Vidro nos cartões" to "liquidGlass", "Abrir na Estrada" to "startRoad", "Privacidade na tela" to "screenPrivacy",
             "Vibrar" to "vibrateButtons", "Baixar o brilho" to "nightDim", "Abrir a Estrada ao conectar" to "autoRoad",

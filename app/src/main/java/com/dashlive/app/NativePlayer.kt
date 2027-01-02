@@ -2,6 +2,7 @@ package com.dashlive.app
 
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import android.view.Surface
@@ -24,6 +25,8 @@ class NativePlayer(
     private val onSize: (Int, Int) -> Unit,
     private val onLive: () -> Unit,
     private val onError: (String) -> Unit,
+    /** Guarda os últimos segundos, para salvar. */
+    private val recent: RecentVideo? = null,
 ) {
     @Volatile private var running = false
     @Volatile private var sock: Socket? = null
@@ -248,6 +251,8 @@ class NativePlayer(
         au.reset()
         val key = auHasKey
         auHasKey = false
+        val s = sps; val p = pps
+        if (s != null && p != null) recent?.add(bytes, key, curTs, s, p, SystemClock.elapsedRealtime())
 
         if (codec == null && !initCodec()) return
         if (!gotKey) {

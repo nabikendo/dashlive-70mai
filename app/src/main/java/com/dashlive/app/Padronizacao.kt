@@ -46,7 +46,7 @@ object SettingsBackup {
         // ADAS
         "adas_enabled" to "b", "adas_fcw_enabled" to "b", "adas_ldw_enabled" to "b",
         "adas_sensitivity" to "s", "adas_volume" to "i", "adas_frame_skip" to "i",
-        "adas_calibration_f_px" to "f", "adas_calibration_x_offset" to "f",
+        "adas_calibration_f_px" to "f", "adas_calibration_x_offset" to "f", "adas_clip" to "b",
         // avisos na Estrada
         "alert_speed_radar" to "b", "alert_lead_moved" to "b", "alert_car" to "b", "alert_voice" to "b",
         // padronização
@@ -113,7 +113,7 @@ object SettingsSearch {
         Entry("cameras", "Câmeras (frontal/traseira)", "lente frontal traseira alternar celular"),
         Entry("estrada", "Estrada", "3d cena tesla ao redor do carro deteccao veiculos mapa rua abrir inicio"),
         Entry("viagens", "Viagens gravadas", "replay reproduzir historico csv"),
-        Entry("adas", "Assistência ao motorista (FCW/LDW)", "colisao faixa aviso bipe sensibilidade volume som"),
+        Entry("adas", "Assistência ao motorista (FCW/LDW)", "colisao faixa aviso bipe sensibilidade volume som frear salvar video"),
         Entry("avisos", "Avisos na Estrada: bipes e voz", "radar limite velocidade curva lombada voz falar bipe som volume silencio carro da frente andou semaforo motor quente temperatura bateria tanque combustivel"),
         Entry("re", "Câmera de ré pela seta", "re seta obd tempo"),
         Entry("mapas", "Mapas offline", "osm openstreetmap baixar cidade rua"),
