@@ -315,14 +315,24 @@
                     android:textStyle="bold" />
             </FrameLayout>
 
+            <!-- Vidro (LiquidGlass) só neste cartão; desligável em Ajustes → Tela.
+                 A base continua escura: o fundo do hospedeiro é a cor do app. -->
+            <com.wexpa.liquidglass.LiquidGlassView
+                android:id="@+id/statusGlass"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@color/bg"
+                app:liquidGlassAppearance="dark">
+
             <LinearLayout
                 android:id="@+id/statusCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_card"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="18dp"
+                app:layout_liquidGlass="regular"
+                app:layout_liquidGlassCornerRadius="24dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -358,6 +368,8 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            </com.wexpa.liquidglass.LiquidGlassView>
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -384,18 +396,26 @@
 
             </LinearLayout>
 
-            <!-- Carro (OBD2): toque para escolher o adaptador -->
+            <!-- Carro (OBD2): toque para escolher o adaptador. Vidro igual ao cartão de estado. -->
+            <com.wexpa.liquidglass.LiquidGlassView
+                android:id="@+id/carGlass"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@color/bg"
+                app:liquidGlassAppearance="dark">
+
             <LinearLayout
                 android:id="@+id/carCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_card"
                 android:clickable="true"
                 android:focusable="true"
                 android:contentDescription="Carro (OBD2)"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="18dp"
+                app:layout_liquidGlass="regular"
+                app:layout_liquidGlassCornerRadius="24dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -501,6 +521,8 @@
                         android:tint="@color/light_turn" />
                 </LinearLayout>
             </LinearLayout>
+
+            </com.wexpa.liquidglass.LiquidGlassView>
 
             <!-- Aviso de atualização -->
             <LinearLayout

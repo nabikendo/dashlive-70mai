@@ -5,6 +5,7 @@
     <string name="std_refresh_rate">Taxa de atualização da tela</string>
     <string name="std_refresh_auto">Automática (a maior do aparelho)</string>
     <string name="std_economy">Modo economia (limita a tela a 60 Hz, detecta em metade dos quadros e baixa o brilho)</string>
+    <string name="std_liquid_glass">Vidro nos cartões do painel (LiquidGlass)</string>
     <string name="std_dynamic_theme">Tema dinâmico (cor de destaque do papel de parede, Android 12+)</string>
     <string name="std_screen_privacy">Privacidade na tela (bloqueia captura e gravação da tela)</string>
     <string name="std_vibrate">Vibrar ao tocar nos botões da barra</string>

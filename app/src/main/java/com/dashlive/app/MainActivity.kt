@@ -59,6 +59,8 @@ import com.dashlive.app.adas.LanePoly
 import com.dashlive.app.adas.LaneSides
 import com.dashlive.app.adas.Sensitivity
 import com.dashlive.app.databinding.ActivityMainBinding
+import com.wexpa.liquidglass.Glass
+import com.wexpa.liquidglass.glassBackground
 import java.io.File
 
 /**
@@ -291,6 +293,7 @@ class MainActivity : AppCompatActivity() {
         dynamicAccent = dynamicAccentColor()
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
+        applyLiquidGlass()
         hideSystemBars()
         phone = resources.configuration.smallestScreenWidthDp < 600 ||
             (BuildConfig.DEBUG && intent.getBooleanExtra("phoneUi", false))
@@ -2238,6 +2241,25 @@ class MainActivity : AppCompatActivity() {
         return runCatching { getColor(android.R.color.system_accent1_200) }.getOrNull()
     }
 
+    /**
+     * Vidro (LiquidGlass) nos cartões de estado e do carro, no painel lateral.
+     * Desligado (Ajustes → Tela) ou no modo economia, os cartões voltam ao fundo
+     * grafite de sempre. Vídeo, Estrada e barra lateral nunca entram no vidro:
+     * a superfície de vídeo/3D não pode ser hospedada pelo ComposeView da biblioteca.
+     */
+    private fun applyLiquidGlass() {
+        val on = prefs.getBoolean("liquidGlass", true) && !prefs.getBoolean("economyMode", false)
+        for (card in listOf(b.statusCard, b.carCard)) {
+            if (on) {
+                card.background = null
+                card.glassBackground(Glass.Regular, 24f)
+            } else {
+                card.glassBackground(null)
+                card.setBackgroundResource(R.drawable.bg_card)
+            }
+        }
+    }
+
     private fun applyScreenPrivacy() {
         if (prefs.getBoolean("screenPrivacy", false)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -2574,6 +2596,8 @@ class MainActivity : AppCompatActivity() {
         }
         val economyBox = check(getString(R.string.std_economy), "economyMode", false)
         val dynamicBox = check(getString(R.string.std_dynamic_theme), "dynamicTheme", true)
+        val glassBox = check(getString(R.string.std_liquid_glass), "liquidGlass", true)
+        note("Vidro só nos cartões de estado e do carro, no painel lateral. No modo economia ele desliga sozinho.")
         if (Build.VERSION.SDK_INT < 31) note("Tema dinâmico precisa de Android 12 ou mais novo.")
         val privacyBox = check(getString(R.string.std_screen_privacy), "screenPrivacy", false)
         val vibrateBox = check(getString(R.string.std_vibrate), "vibrateButtons", true)
@@ -2629,6 +2653,7 @@ class MainActivity : AppCompatActivity() {
                 .putInt("refreshRate", rateChoice)
                 .putBoolean("economyMode", economyBox.isChecked)
                 .putBoolean("dynamicTheme", dynamicBox.isChecked)
+                .putBoolean("liquidGlass", glassBox.isChecked)
                 .putBoolean("screenPrivacy", privacyBox.isChecked)
                 .putBoolean("vibrateButtons", vibrateBox.isChecked)
                 .putBoolean("nightDim", nightBox.isChecked)
@@ -2638,6 +2663,7 @@ class MainActivity : AppCompatActivity() {
                 .putString("language", languageChoice)
                 .apply()
             applyScreenPrivacy()
+            applyLiquidGlass()
             dynamicAccent = dynamicAccentColor()
             applyRefreshRate()
             applyNightDim()

@@ -35,7 +35,7 @@ Sem conta e sem servidor próprio. O vídeo vem da câmera pela rede local. Para
 
 ## Compilar e testar
 
-Use JDK 17, Gradle 8.7 e Android SDK 34. Antes de compilar, baixe o modelo EfficientDet-Lite0 indicado no passo **Baixar modelo de detecção** do [fluxo de build](.github/workflows/build.yml) e salve-o em `app/src/main/assets/efficientdet_lite0.tflite`.
+Use JDK 17 (ou mais novo), Gradle 9.9.4 e Android SDK 37.1 (AGP 9.5.3, Kotlin 2.5). Antes de compilar, baixe o modelo EfficientDet-Lite0 indicado no passo **Baixar modelo de detecção** do [fluxo de build](.github/workflows/build.yml) e salve-o em `app/src/main/assets/efficientdet_lite0.tflite`.
 
 ```sh
 gradle :app:testDebugUnitTest :app:assembleDebug

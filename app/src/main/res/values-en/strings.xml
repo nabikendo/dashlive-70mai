@@ -5,6 +5,7 @@
     <string name="std_refresh_rate">Screen refresh rate</string>
     <string name="std_refresh_auto">Automatic (highest the device offers)</string>
     <string name="std_economy">Economy mode (caps the screen at 60 Hz, detects on half the frames, lowers brightness)</string>
+    <string name="std_liquid_glass">Glass on the side-panel cards (LiquidGlass)</string>
     <string name="std_dynamic_theme">Dynamic theme (accent color from the wallpaper, Android 12+)</string>
     <string name="std_screen_privacy">Screen privacy (blocks screenshots and screen recording)</string>
     <string name="std_vibrate">Vibrate when tapping the bar buttons</string>
