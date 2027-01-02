@@ -27,6 +27,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.Collections
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -177,6 +178,8 @@ internal class FakeCamera : AutoCloseable {
     @Volatile var rear = false
     @Volatile var recording = true
     @Volatile var rearConnected = true
+    /** Segura a resposta da troca de lente até alguém soltar (câmera lenta). */
+    @Volatile var hold: CountDownLatch? = null
 
     init {
         thread(isDaemon = true) {
@@ -192,6 +195,7 @@ internal class FakeCamera : AutoCloseable {
             "setwifistream.cgi" in request -> {
                 rear = "&-sensor=1" in request
                 lenses += rear
+                hold?.await(10, TimeUnit.SECONDS)
                 "{}"
             }
             "getdvrstate.cgi" in request ->

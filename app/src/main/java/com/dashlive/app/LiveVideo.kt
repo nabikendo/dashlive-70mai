@@ -101,8 +101,8 @@ internal class LiveVideo(
         if (!allowed()) return
         release()
         lens.available = source.isA200
+        val gen = ++generation // antes de tudo: um início que ainda esperava a câmera não pode abrir por cima deste
         if (source.phoneCam) { startPhone(); return }
-        val gen = ++generation
         if (source.customUrl.isNotBlank()) { open(); return }
         // Garante a lente escolhida (o app oficial pode ter trocado) antes de abrir o vídeo
         onState(State.CONNECTING, "Conectando", "${name()} • ${source.address}")
