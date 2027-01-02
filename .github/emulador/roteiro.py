@@ -1,6 +1,7 @@
 """Usa o app num Android emulado como uma pessoa usaria, com a A200 de mentira (a200.py).
 
-Uso: roteiro.py <novo.apk> <antigo.apk> <video.h264> <pasta de saída>
+Uso: roteiro.py <parte> <novo.apk> <antigo.apk> <video.h264> <pasta de saída>
+Partes: estrada (atualização por cima da versão anterior e cena 3D), video, ajustes e toques.
 Termina com erro se algum passo falhar. As fotos de cada tela ficam na pasta de saída.
 """
 import os
@@ -11,26 +12,39 @@ import threading
 import time
 
 P = "com.dashlive.app"
-NEW, OLD, VIDEO, OUT = sys.argv[1:5]
+PART, NEW, OLD, VIDEO, OUT = sys.argv[1:6]
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAM = f"{OUT}/camera.txt"
 os.makedirs(OUT, exist_ok=True)
 failures = []
+slow = 0  # comandos seguidos sem resposta
 
 
-def run(*a, t=120):
+def run(*a, t=45):
+    global slow
     try:
-        return subprocess.run(a, capture_output=True, timeout=t)
+        r = subprocess.run(a, capture_output=True, timeout=t)
+        slow = 0
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(a, 1, b"", b"demorou demais")
+        slow += 1
+        r = subprocess.CompletedProcess(a, 1, b"", b"demorou demais")
+    if a[0] == "adb" and (slow > 2 or re.search(rb"no devices|device offline|device '[^']*' not found", r.stderr)):
+        lost()
+    return r
 
 
-def adb(*a, t=120):
+def lost():
+    print("O EMULADOR parou de responder; o resto desta parte não foi testado.", *failures, sep="\n- ", flush=True)
+    subprocess.run("sudo dmesg | tail -6; pgrep -fa qemu-system | cut -c1-80", shell=True)
+    os._exit(1)
+
+
+def adb(*a, t=45):
     r = run("adb", *a, t=t)
     return (r.stdout + r.stderr).decode(errors="replace")
 
 
-def sh(c, t=120):
+def sh(c, t=45):
     return adb("shell", c, t=t)
 
 
@@ -91,28 +105,48 @@ def open_app():
     return sh(f"am start -W -n {P}/.MainActivity")
 
 
-def alive(step):
-    crash = [x for x in adb("logcat", "-b", "crash", "-d").splitlines() if x and not x.startswith("---")]
-    pid = sh(f"pidof {P}").strip()
+def crashes():
+    """Erros que fecharam o app desde a última vez, com as linhas que dizem onde foi."""
+    log = [x for x in adb("logcat", "-b", "crash", "-d").splitlines() if x and not x.startswith("---")]
     adb("logcat", "-b", "crash", "-c")
-    useful = [x for x in crash if re.search(r"FATAL|Fatal signal|Exception|Error|Caused by|\tat |Abort|Process:|  #\d\d ", x)]
-    if crash:
-        print("\n".join((useful or crash)[:45]), flush=True)
-    return check(bool(pid) and not crash, f"{step}: o app segue aberto, sem erro", f"pid {pid}")
+    lines = [re.sub(r"^.{18}\s*\d+\s+\d+ ", "", x) for x in log]
+    say = [x[:230] for x in lines if re.search(r"FATAL|signal \d|Exception|Error|Caused by|\tat |Abort|reason|  #0\d |dashlive\.app\.\w+\.", x)]
+    print(*say[:30], sep="\n", flush=True) if log else None
+    return log
+
+
+def alive(step):
+    bad, pid = crashes(), sh(f"pidof {P}").strip()
+    return check(bool(pid) and not bad, f"{step}: o app segue aberto, sem erro", f"pid {pid}")
+
+
+def relaunches():
+    return re.findall(r"wm_relaunch\w*: .*" + re.escape(P) + r".*", adb("logcat", "-b", "events", "-d"))
+
+
+def recreate():
+    """O Android recria a tela quando o tamanho da letra muda (e de novo quando volta). Devolve os erros."""
+    before = len(relaunches())
+    for size in ("1.15", "1.0"):
+        sh(f"settings put system font_scale {size}")
+        time.sleep(8)
+    print("telas recriadas:", len(relaunches()) - before, relaunches()[-1:], flush=True)
+    return crashes()
 
 
 def finish():
-    for name, text in (("saidas", sh(f"dumpsys activity exit-info {P}")), ("memoria", sh(f"dumpsys meminfo {P}")), ("logcat", adb("logcat", "-d"))):
-        open(f"{OUT}/{name}.txt", "w").write(text)
+    for name, c in (("saidas", f"dumpsys activity exit-info {P}"), ("memoria", f"dumpsys meminfo {P}"), ("midia", "dumpsys media.metrics | grep -i 'codec.*dashlive' | tail -3")):
+        open(f"{OUT}/{name}.txt", "w").write(sh(c))
     camera_off()
-    print(f"\n{len(failures)} falhas", *failures, sep="\n- " if failures else "")
-    sys.exit(1 if failures else 0)
+    print(f"\n{len(failures)} falhas", *failures, sep="\n- " if failures else "", flush=True)
+    os._exit(1 if failures else 0)
 
 
-def moving():
+def moving(seconds=1):
     a = run("adb", "exec-out", "screencap", "-p").stdout
-    time.sleep(1)
-    return a != run("adb", "exec-out", "screencap", "-p").stdout
+    time.sleep(seconds)
+    b = run("adb", "exec-out", "screencap", "-p").stdout
+    return bool(a) and bool(b) and a != b
 
 
 def gallery(kind):
@@ -129,7 +163,7 @@ def camera_on():
 
 
 def camera_off():
-    run("sudo", "pkill", "-f", "a200.py")
+    subprocess.run(["sudo", "pkill", "-f", "a200.py"])
     camera.wait()
 
 
@@ -137,13 +171,200 @@ def heard(what):
     return os.path.exists(CAM) and what in open(CAM).read()
 
 
+def live(seconds=40):
+    return bool(find("AO VIVO", seconds))
+
+
 def drive():
     """Anda a ~50 km/h pela Av. Nove de Julho, em São Paulo (lugar público, só para haver rua no mapa)."""
     lat, lon = -23.5614, -46.6559
     while True:
-        adb("emu", "geo", "fix", f"{lon:.6f}", f"{lat:.6f}", "760", "10", "27")
+        subprocess.run(["adb", "emu", "geo", "fix", f"{lon:.6f}", f"{lat:.6f}", "760", "10", "27"], capture_output=True)
         lat, lon = lat + 0.0000717, lon - 0.0001115
         time.sleep(1)
+
+
+def install_new():
+    check("Success" in (r := adb("install", "-g", NEW, t=300)), "instala", r)
+    r = open_app()
+    time.sleep(6)
+    shot("01_primeira_vez")
+    tap("Pular")
+    if not alive("abre"):
+        finish()
+
+
+def road_style():
+    """Toca no botão desenhado na Estrada: cena 3D ↔ sobre o vídeo."""
+    sh(f"input tap {int(W - 95 * DP)} {int(H - (148 if TABLET else 128) * DP)}")
+    time.sleep(2)
+
+
+# ------------------------------------------------------------------ as partes
+def part_estrada():
+    """A atualização por cima da versão anterior e a cena 3D (que sem placa de vídeo é muito lenta)."""
+    check("Success" in (r := adb("install", "-g", OLD, t=300)), "instala a versão anterior", r)
+    open_app()
+    time.sleep(12)
+    shot("01_versao_anterior")
+    bad = crashes() + recreate()
+    print("versão anterior, com a tela recriada:", "FECHOU com erro" if bad else "aguentou", flush=True)
+    open_app()
+    if find("Pular", 10):
+        tap("Pular")
+    time.sleep(3)
+    sh("input keyevent KEYCODE_HOME")
+    crashes()
+
+    check("Success" in (r := adb("install", "-r", "-g", NEW, t=300)), "atualiza por cima dela", r)
+    print(sh(f"dumpsys package {P} | grep -m1 versionName").strip())
+    r = open_app()
+    time.sleep(6)
+    shot("02_abre")
+    if not alive("abre"):
+        finish()
+    print("tempo para abrir:", (re.search(r"TotalTime: (\d+)", r) or ["", "?"])[1], "ms")
+    if check(bool(find("Novidades do DashLive")), "mostra as novidades, e não a introdução: os ajustes ficaram"):
+        tap("Fechar")
+    check(live() and heard("RTSP PLAY"), "acha a câmera pelo Wi-Fi e fica ao vivo")
+    for i in range(4):
+        shot(f"03_estrada_{i}")
+        time.sleep(7)
+    check(moving(4), "a Estrada se mexe")
+    alive("Estrada 3D")
+    check(not recreate(), "o Android recria a tela com a Estrada 3D aberta, sem erro")
+    check(live(), "a imagem volta depois disso")
+    time.sleep(8)
+    shot("04_recriada")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(6)
+    check(not crashes(), "fecha com o botão Voltar, sem erro")
+    open_app()
+    check(live(), "abre de novo")
+    time.sleep(8)
+    shot("05_abre_de_novo")
+    alive("abre de novo")
+
+
+def part_video():
+    install_new()
+    tap("btnRoad")
+    check(live(), "acha a câmera pelo Wi-Fi e fica ao vivo")
+    time.sleep(12)
+    shot("02_video")
+    check(moving(), "o vídeo anda")
+    tap("btnPhoto")
+    time.sleep(3)
+    check("DashLive_" in (r := gallery("images")), "a foto está na galeria", r)
+    tap("btnClip")
+    time.sleep(6)
+    r = gallery("video")
+    name = re.search(r"_display_name=(DashLive_[^,]+\.mp4)", r)
+    if check(bool(name), "o vídeo dos últimos segundos está na galeria", r):
+        adb("pull", f"/sdcard/DCIM/DashLive/{name[1]}", f"{OUT}/salvo.mp4")
+        info = run("ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height:format=duration", "-of", "csv=p=0", f"{OUT}/salvo.mp4")
+        errors = run("ffmpeg", "-v", "error", "-i", f"{OUT}/salvo.mp4", "-f", "null", "-").stderr.decode()
+        check(b"h264,640,360" in info.stdout and not errors, "o vídeo salvo toca inteiro", info.stdout.decode().replace("\n", " ") + errors)
+    alive("foto e vídeo")
+
+    tap("btnChannel")
+    shot("03_cameras")
+    tap("Câmera traseira")
+    time.sleep(3)
+    check(heard("sensor=1"), "troca para a câmera traseira")
+    tap("btnChannel")
+    tap("Câmera frontal")
+    time.sleep(3)
+    alive("troca de câmera")
+
+    tap("btnFullscreen")
+    time.sleep(3)
+    shot("04_tela_cheia")
+    tap("btnExitFs")
+    alive("tela cheia")
+
+    if find("btnFloat", 2):
+        tap("btnFloat")
+    else:
+        tap("btnChannel")
+        tap("Janela flutuante")
+    time.sleep(4)
+    shot("05_janela")
+    check("pinned" in sh("dumpsys activity activities | grep -i -m1 'mode=pinned'"), "abre a janela flutuante")
+    check(moving(), "o vídeo anda na janela")
+    alive("janela flutuante")
+    open_app()
+    time.sleep(4)
+    shot("06_volta_da_janela")
+
+    camera_off()
+    time.sleep(12)
+    shot("07_camera_desligada")
+    camera_on()
+    check(live(60), "a imagem volta sozinha quando a câmera religa")
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(8)
+    open_app()
+    check(live(), "a imagem volta ao reabrir o app")
+    alive("sair e voltar")
+
+
+def part_ajustes():
+    install_new()
+    road_style()
+    check(live(), "acha a câmera pelo Wi-Fi e fica ao vivo")
+    time.sleep(15)
+    shot("02_sobre_o_video")
+    alive("Estrada sobre o vídeo")
+
+    tap("btnSettings")
+    shot("03_ajustes")
+    tap("Aviso de colisão frontal")
+    for i in range(4):
+        sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 300")
+        time.sleep(1)
+        shot(f"04_ajustes_{i}")
+    tap("Salvar")
+    alive("ajustes")
+    for i in range(4):
+        time.sleep(3)
+        shot(f"05_aviso_{i}")
+
+    tap("btnRoad", hold=True)
+    shot("06_viagens")
+    if trip := next((n for n in nodes() if re.search(r"\d+ km|\d{2}/\d{2}", n[0])), None):
+        sh(f"input tap {(trip[3][0] + trip[3][2]) // 2} {(trip[3][1] + trip[3][3]) // 2}")
+        time.sleep(2)
+        shot("07_viagem")
+        if tap("Compartilhar (GPX)"):
+            time.sleep(3)
+            shot("08_compartilhar")
+            top = sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'")
+            check("esolver" in top or "hooser" in top, "abre o compartilhar do Android", top)
+            sh("input keyevent KEYCODE_BACK")
+    else:
+        check(False, "a viagem está na lista", [n[0] for n in nodes()][:20])
+    alive("viagens")
+    open_app()
+    if find("Fechar", 1):
+        tap("Fechar")
+    tap("btnSettings")
+    tap("Mapas offline")
+    shot("09_mapas_offline")
+    sh("input keyevent KEYCODE_BACK")
+    alive("mapas offline")
+
+
+def part_toques():
+    install_new()
+    road_style()
+    live()
+    r = sh(f"monkey -p {P} --throttle 70 --pct-syskeys 0 --pct-appswitch 2 --ignore-security-exceptions -s 7 1500", t=400)
+    check("Monkey finished" in r and "CRASH" not in r and "NOT RESPONDING" not in r, "aguenta 1.500 toques ao acaso", r[-300:])
+    open_app()
+    time.sleep(5)
+    shot("02_depois_dos_toques")
+    alive("toques ao acaso")
 
 
 # ------------------------------------------------------------------ preparo
@@ -151,152 +372,13 @@ for c in ("settings put secure immersive_mode_confirmations confirmed", "setting
           "settings put global window_animation_scale 0", "settings put global transition_animation_scale 0", "svc power stayon true",
           "input keyevent KEYCODE_WAKEUP", "wm dismiss-keyguard"):
     sh(c)
-print("Android", sh("getprop ro.build.version.release").strip(), sh("getprop ro.product.cpu.abilist").strip(), sh("wm size").strip(), sh("wm density").strip())
+size, density = ([int(x) for x in re.findall(r"\d+", sh(f"wm {x}").splitlines()[-1])] for x in ("size", "density"))
+W, H, DP = max(size), min(size), density[0] / 160
+TABLET = H / DP >= 600
+print("Android", sh("getprop ro.build.version.release").strip(), "•", f"{W}x{H}, {density[0]} dpi •", "tablet" if TABLET else "celular", "•", PART, flush=True)
 camera_on()
 threading.Thread(target=drive, daemon=True).start()
 adb("logcat", "-b", "all", "-c")
-
-# ------------------------------------------------------------------ atualização por cima da versão anterior
-check("Success" in (r := adb("install", "-g", OLD, t=300)), "instala a versão anterior", r)
-open_app()
-time.sleep(12)
-shot("01_versao_anterior")
-tap("Pular")
-alive("versão anterior")
-sh("input keyevent KEYCODE_HOME")
-check("Success" in (r := adb("install", "-r", "-g", NEW, t=300)), "atualiza por cima dela", r)
-print(sh(f"dumpsys package {P} | grep -m1 versionName").strip())
-
-# ------------------------------------------------------------------ abrir
-r = open_app()
-time.sleep(8)
-shot("02_abre")
-if not alive("abre"):
-    finish()  # o resto do roteiro não faz sentido
-print("tempo para abrir:", (re.search(r"TotalTime: (\d+)", r) or ["", "?"])[1], "ms")
-if check(bool(find("Novidades do DashLive")), "mostra as novidades, e não a introdução: os ajustes ficaram"):
-    tap("Fechar")
-check(bool(find("AO VIVO", 40)) and heard("RTSP PLAY"), "acha a câmera pelo Wi-Fi e fica ao vivo")
-time.sleep(12)
-shot("03_estrada")
-check(moving(), "a Estrada se mexe")
-alive("Estrada")
-
-# ------------------------------------------------------------------ vídeo, foto e últimos 30 s
-tap("btnRoad")
-time.sleep(3)
-shot("04_video")
-check(moving(), "o vídeo anda")
-tap("btnPhoto")
-time.sleep(3)
-check("DashLive_" in (r := gallery("images")), "a foto está na galeria", r)
-tap("btnClip")
-time.sleep(6)
-r = gallery("video")
-name = re.search(r"_display_name=(DashLive_[^,]+\.mp4)", r)
-if check(bool(name), "o vídeo dos últimos segundos está na galeria", r):
-    adb("pull", f"/sdcard/DCIM/DashLive/{name[1]}", f"{OUT}/salvo.mp4")
-    info = run("ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height:format=duration", "-of", "csv=p=0", f"{OUT}/salvo.mp4")
-    errors = run("ffmpeg", "-v", "error", "-i", f"{OUT}/salvo.mp4", "-f", "null", "-").stderr.decode()
-    check(b"h264,640,360" in info.stdout and not errors, "o vídeo salvo toca inteiro", info.stdout.decode().replace("\n", " ") + errors)
-alive("foto e vídeo")
-
-# ------------------------------------------------------------------ lentes
-tap("btnChannel")
-shot("05_cameras")
-tap("Câmera traseira")
-time.sleep(3)
-check(heard("sensor=1"), "troca para a câmera traseira")
-tap("btnChannel")
-tap("Câmera frontal")
-time.sleep(3)
-alive("troca de câmera")
-
-# ------------------------------------------------------------------ Estrada andando, com a rua do mapa, e tela cheia
-tap("btnRoad")
-time.sleep(6)
-shot("06_estrada_andando")
-tap("btnFullscreen")
-time.sleep(3)
-shot("07_tela_cheia")
-tap("btnExitFs")
-alive("tela cheia")
-
-# ------------------------------------------------------------------ ajustes: liga o aviso de colisão
-tap("btnSettings")
-shot("08_ajustes")
-tap("Aviso de colisão frontal")
-size = [int(x) for x in re.findall(r"\d+", sh("wm size").splitlines()[-1])]
-w, h = max(size), min(size)
-for i in range(4):
-    sh(f"input swipe {w // 2} {h * 3 // 4} {w // 2} {h // 4} 300")
-    time.sleep(1)
-    shot(f"09_ajustes_{i}")
-tap("Salvar")
-alive("ajustes")
-for i in range(3):
-    time.sleep(3)
-    shot(f"10_aviso_{i}")
-
-# ------------------------------------------------------------------ viagens e mapas offline
-tap("btnRoad", hold=True)
-shot("11_viagens")
-if trip := next((n for n in nodes() if re.search(r"\d+ km|\d{2}/\d{2}", n[0])), None):
-    sh(f"input tap {(trip[3][0] + trip[3][2]) // 2} {(trip[3][1] + trip[3][3]) // 2}")
-    time.sleep(2)
-    shot("12_viagem")
-    if tap("Compartilhar (GPX)"):
-        time.sleep(3)
-        shot("13_compartilhar")
-        top = sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'")
-        check("esolver" in top or "hooser" in top, "abre o compartilhar do Android", top)
-        sh("input keyevent KEYCODE_BACK")
-else:
-    check(False, "a viagem está na lista", [n[0] for n in nodes()][:20])
-alive("viagens")
-open_app()
-if find("Fechar", 1):
-    tap("Fechar")
-tap("btnSettings")
-tap("Mapas offline")
-shot("14_mapas_offline")
-sh("input keyevent KEYCODE_BACK")
-alive("mapas offline")
-
-# ------------------------------------------------------------------ janela flutuante
-open_app()
-if find("btnFloat", 2):
-    tap("btnFloat")
-else:
-    tap("btnChannel")
-    tap("Janela flutuante")
-time.sleep(4)
-shot("15_janela")
-check("pinned" in sh("dumpsys activity activities | grep -i -m1 'mode=pinned'"), "abre a janela flutuante")
-check(moving(), "o vídeo anda na janela")
-alive("janela flutuante")
-open_app()
-time.sleep(4)
-shot("16_volta_da_janela")
-
-# ------------------------------------------------------------------ câmera desligada e religada, sair e voltar
-camera_off()
-time.sleep(12)
-shot("17_camera_desligada")
-camera_on()
-check(bool(find("AO VIVO", 60)), "a imagem volta sozinha quando a câmera religa")
-sh("input keyevent KEYCODE_HOME")
-time.sleep(8)
-open_app()
-check(bool(find("AO VIVO", 40)), "a imagem volta ao reabrir o app")
-alive("sair e voltar")
-
-# ------------------------------------------------------------------ toques ao acaso
-r = sh(f"monkey -p {P} --throttle 70 --pct-syskeys 0 --pct-appswitch 2 --ignore-security-exceptions -s 7 1500", t=400)
-check("Monkey finished" in r and "CRASH" not in r and "NOT RESPONDING" not in r, "aguenta 1.500 toques ao acaso", r[-300:])
-open_app()
-time.sleep(5)
-shot("18_depois_dos_toques")
-alive("toques ao acaso")
-
+subprocess.Popen(["adb", "logcat", "-b", "main,system,crash,events"], stdout=open(f"{OUT}/logcat.txt", "w"), stderr=subprocess.DEVNULL)
+globals()["part_" + PART]()
 finish()
