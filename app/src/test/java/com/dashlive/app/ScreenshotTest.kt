@@ -1,0 +1,39 @@
+package com.dashlive.app
+
+import android.view.View
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Desenha as telas de verdade (tablet e celular) em PNG na pasta `app/build/telas`, com a cena de mentira do
+ * `roadDemo`. A Action guarda as imagens como anexo: dá para ver a tela de cada PR sem o aparelho.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = TABLET)
+class ScreenshotTest {
+
+    private fun shot(name: String, demo: Boolean = true, before: (MainScreen) -> Unit = {}) {
+        val s = MainScreen(demo = demo, prefs = mapOf("adas_enabled" to true))
+        before(s)
+        s.advance(1500)
+        val bmp = s.save(name)
+        assertEquals(s.activity.window.decorView.width, bmp.width)
+        s.close()
+    }
+
+    private fun overVideo(s: MainScreen) {
+        s.road.style = RoadView.Style.VIDEO
+        s.road.onStyleChange?.invoke(s.road.style)
+    }
+
+    @Test fun tabletCena() = shot("tablet_cena")
+    @Test fun tabletSobreOVideo() = shot("tablet_sobre_o_video") { overVideo(it) }
+    @Test fun tabletVideo() = shot("tablet_video", demo = false) { it.activity.findViewById<View>(R.id.btnRoad).performClick() }
+    @Test @Config(sdk = [34], qualifiers = PHONE) fun celularCena() = shot("celular_cena")
+    @Test @Config(sdk = [34], qualifiers = PHONE) fun celularSobreOVideo() = shot("celular_sobre_o_video") { overVideo(it) }
+}

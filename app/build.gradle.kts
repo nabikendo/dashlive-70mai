@@ -67,6 +67,16 @@ android {
         viewBinding = true
         buildConfig = true
     }
+    // A tela de verdade (MainActivity) roda nos testes, sem aparelho, pelo Robolectric.
+    // As imagens das telas ficam em app/build/telas (a Action guarda como anexo).
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.maxHeapSize = "3g"
+            it.systemProperty("robolectric.createActivityContexts", "true")
+            it.systemProperty("dashlive.telas", layout.buildDirectory.dir("telas").get().asFile.path)
+        }
+    }
 }
 
 kotlin {
@@ -108,4 +118,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // o org.json do Android não funciona nos testes do PC (OsmMapTest lê JSON do OpenStreetMap)
     testImplementation("org.json:json:20240303")
+    // roda as telas do app no PC e no CI, sem aparelho (MainScreenTest, ScreenshotTest)
+    testImplementation("org.robolectric:robolectric:4.19")
 }
