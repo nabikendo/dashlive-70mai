@@ -1,0 +1,48 @@
+name: Testes
+
+# Cada PR: testes (inclusive as telas, sem aparelho), lint e o APK final, que passa pelo R8.
+# Não usa a chave de assinatura nem publica nada.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "9.9.4"
+
+      - name: Android do simulador de telas (Robolectric)
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-
+
+      - name: Testes, lint e APK final
+        run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --continue --no-daemon
+
+      - name: Guardar as imagens das telas e os relatórios
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telas-e-relatorios
+          path: |
+            app/build/telas
+            app/build/reports/tests
+            app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
