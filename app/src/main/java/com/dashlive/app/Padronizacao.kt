@@ -42,7 +42,7 @@ object SettingsBackup {
         "autoRear" to "b", "autoRearHold" to "i", "altLens" to "b", "altSeconds" to "i",
         "phoneCamTest" to "b",
         // estrada
-        "roadStyle" to "s", "roadDay" to "s", "nightDim" to "b", "autoRoad" to "b",
+        "roadStyle" to "s", "roadDay" to "s", "nightDim" to "b", "autoRoad" to "b", "startRoad" to "b",
         // ADAS
         "adas_enabled" to "b", "adas_fcw_enabled" to "b", "adas_ldw_enabled" to "b",
         "adas_sensitivity" to "s", "adas_volume" to "i", "adas_frame_skip" to "i",
@@ -109,7 +109,7 @@ object SettingsSearch {
 
     val ENTRIES = listOf(
         Entry("cameras", "Câmeras (frontal/traseira)", "lente frontal traseira alternar celular"),
-        Entry("estrada", "Estrada", "3d cena deteccao veiculos mapa rua"),
+        Entry("estrada", "Estrada", "3d cena tesla ao redor do carro deteccao veiculos mapa rua abrir inicio"),
         Entry("viagens", "Viagens gravadas", "replay reproduzir historico csv"),
         Entry("adas", "Assistência ao motorista (FCW/LDW)", "colisao faixa aviso bipe sensibilidade volume som"),
         Entry("re", "Câmera de ré pela seta", "re seta obd tempo"),

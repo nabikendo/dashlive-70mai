@@ -298,7 +298,9 @@ class MainActivity : AppCompatActivity() {
         phone = resources.configuration.smallestScreenWidthDp < 600 ||
             (BuildConfig.DEBUG && intent.getBooleanExtra("phoneUi", false))
         applyCompactLayout()
+        b.roadView.toggleLift = 112f * resources.displayMetrics.density // HUD acima da barra de baixo
         for (i in 0 until b.dock.childCount) (b.dock.getChildAt(i) as? LinearLayout)?.let { dockFeel(it) }
+        for (i in 0 until b.sideActions.childCount) (b.sideActions.getChildAt(i) as? LinearLayout)?.let { dockFeel(it) }
 
         b.btnChannel.setOnClickListener { pickCamera() }
         b.rearCard.setOnClickListener { pickSource(main = false) }
@@ -392,7 +394,7 @@ class MainActivity : AppCompatActivity() {
         b.btnUpdateNow.setOnClickListener { onUpdateButton() }
         if (BuildConfig.DEBUG) {
             b.btnUpdate.visibility = View.GONE
-            b.updateCard.visibility = View.GONE
+            b.updateGlass.visibility = View.GONE
         }
         b.carCard.setOnClickListener { showObdDialog() }
         adasConfig = AdasConfig(prefs)
@@ -403,6 +405,12 @@ class MainActivity : AppCompatActivity() {
         handler.post { showLastCrash() }
         handler.post { maybeBiometricLock() }
         handler.post { maybeOnboardingOrWhatsNew() }
+        // Layout novo: a cena ao redor do carro é a tela principal. Sem detecção
+        // ela fica limpa (nada inventado); o vídeo grande está a um toque no
+        // botão Estrada/Vídeo da barra de baixo.
+        if (prefs.getBoolean("startRoad", true) && !phoneCamMode &&
+            intent.action !in listOf("com.dashlive.app.OPEN_CAMERAS", "com.dashlive.app.OPEN_SETTINGS")
+        ) toggleRoad()
         handler.post { handleShortcutIntent(intent) }
     }
 
@@ -419,14 +427,6 @@ class MainActivity : AppCompatActivity() {
         if (nowPhone != phone && !(BuildConfig.DEBUG && intent.getBooleanExtra("phoneUi", false))) {
             phone = nowPhone
             applyCompactLayout()
-            if (!phone) {
-                b.sidePanel.visibility = if (fullscreen) View.GONE else View.VISIBLE
-                for (v in listOf(b.btnAuto, b.btnDiag, b.btnUpdate)) v.visibility = View.VISIBLE
-                for (i in 0 until b.dock.childCount) {
-                    val btn = b.dock.getChildAt(i) as? LinearLayout ?: continue
-                    for (k in 0 until btn.childCount) (btn.getChildAt(k) as? TextView)?.visibility = View.VISIBLE
-                }
-            }
             fitVideo()
         }
         applyRefreshRate()
@@ -1070,38 +1070,44 @@ class MainActivity : AppCompatActivity() {
         b.dock.visibility = v
         b.mainLabel.visibility = if (on || phone) View.GONE else View.VISIBLE
         b.btnExitFs.visibility = if (on) View.VISIBLE else View.GONE
-        b.roadView.toggleLift = if (on) 72f * resources.displayMetrics.density else 0f
-        val pad = if (on) 0 else ((if (phone) 6 else 12) * resources.displayMetrics.density).toInt()
-        b.main.setPadding(pad, pad, pad, pad)
-        b.videoCard.setBackgroundColor(getColor(R.color.video_bg))
-        if (!on) b.videoCard.setBackgroundResource(R.drawable.bg_video)
+        b.roadView.toggleLift = (if (on) 72f else 112f) * resources.displayMetrics.density
     }
 
     // ---------------------------------------------------------------- celular e navegação
 
     /**
-     * Celular (tela menor que 600 dp, ex.: S24 FE): menos distrações. Só o vídeo/Estrada e uma barra
-     * fina com os ícones essenciais (Câmeras, Reconectar, Tela cheia, Estrada, Ajustes). O painel da
-     * direita some; OBD, diagnóstico, atualização e Android Auto ficam nos Ajustes. No build de teste
-     * dá para ver no tablet: `--ez phoneUi true`.
+     * Celular (tela menor que 600 dp, ex.: S24 FE): a cena/vídeo em tela cheia e a barra de baixo
+     * só com ícones (Estrada/Vídeo, Câmeras, Reconectar, Tela cheia, Ajustes). Os cartões flutuantes
+     * somem; OBD, diagnóstico, atualização e Android Auto ficam nos Ajustes → Outros. No tablet os
+     * cartões de vidro flutuam à direita e a barra mostra os nomes. No build de teste dá para ver
+     * o modo celular no tablet: `--ez phoneUi true`.
      */
     private var phone = false
 
     private fun applyCompactLayout() {
-        if (!phone) return
         val d = resources.displayMetrics.density
-        b.sidePanel.visibility = View.GONE
-        b.mainLabel.visibility = View.GONE
-        (b.dock.layoutParams as LinearLayout.LayoutParams).apply { width = (60 * d).toInt(); marginEnd = (6 * d).toInt() }
-        for (v in listOf(b.btnAuto, b.btnDiag, b.btnUpdate)) v.visibility = View.GONE
-        // só ícones (o nome vai para a descrição de acessibilidade, que já existe)
+        // cartões flutuantes só no tablet; no celular a cena/vídeo manda na tela
+        b.sidePanel.visibility = if (phone || fullscreen) View.GONE else View.VISIBLE
+        b.mainLabel.visibility = if (phone || fullscreen) View.GONE else View.VISIBLE
+        for (v in listOf(b.btnAuto, b.btnDiag, b.btnUpdate)) {
+            v.visibility = if (phone) View.GONE else View.VISIBLE
+        }
+        // barra de baixo: no celular, botões só com ícone (o nome fica na
+        // descrição de acessibilidade) e relógio menor, para caber na largura
         for (i in 0 until b.dock.childCount) {
             val btn = b.dock.getChildAt(i) as? LinearLayout ?: continue
-            for (k in 0 until btn.childCount) (btn.getChildAt(k) as? TextView)?.visibility = View.GONE
+            val lp = btn.layoutParams as LinearLayout.LayoutParams
+            lp.width = ((if (btn == b.btnRoad && !phone) 152 else if (phone) 64 else 104) * d).toInt()
+            btn.layoutParams = lp
+            for (k in 0 until btn.childCount) {
+                (btn.getChildAt(k) as? TextView)?.visibility = if (phone) View.GONE else View.VISIBLE
+            }
         }
-        b.clock.textSize = 14f
-        val pad = (6 * d).toInt()
-        b.main.setPadding(pad, pad, pad, pad)
+        b.clock.textSize = if (phone) 16f else 22f
+        (b.dock.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+            bottomMargin = ((if (phone) 8 else 16) * d).toInt()
+        }
+        b.dock.requestLayout()
     }
 
     /**
@@ -1131,7 +1137,7 @@ class MainActivity : AppCompatActivity() {
         val lp = b.overlay.layoutParams as android.widget.FrameLayout.LayoutParams
         if (roadMode) {
             lp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
-            lp.bottomMargin = (84 * d).toInt()
+            lp.bottomMargin = (128 * d).toInt() // acima da barra de baixo
             b.overlay.textSize = 13f
             b.overlay.maxLines = 2
             b.overlay.setBackgroundResource(R.drawable.bg_pill)
@@ -1394,7 +1400,7 @@ class MainActivity : AppCompatActivity() {
         pendingRelease = release
         downloadedApk = null
         val mb = if (release.sizeBytes > 0) " • %.1f MB".format(release.sizeBytes / 1048576.0) else ""
-        b.updateCard.visibility = View.VISIBLE
+        b.updateGlass.visibility = View.VISIBLE
         b.updateTitle.text = "Nova versão ${release.tag}$mb"
         b.updateNotes.text = release.notes.ifBlank { "Melhorias e correções." }
         b.updateProgress.visibility = View.GONE
@@ -1524,6 +1530,8 @@ class MainActivity : AppCompatActivity() {
         b.roadView.visibility = if (roadMode) View.VISIBLE else View.GONE
         b.adasOverlay.visibility = if (roadMode) View.VISIBLE else View.GONE
         b.lblRoad.text = if (roadMode) "Vídeo" else "Estrada"
+        b.btnRoad.contentDescription =
+            if (roadMode) "Vídeo ao vivo grande" else "Estrada: cena ao redor do carro"
         // botão destacado enquanto a Estrada está aberta (sabe-se onde está sem ler o rótulo)
         b.btnRoad.setBackgroundResource(if (roadMode) R.drawable.bg_rail_active else R.drawable.bg_press)
         styleOverlay()
@@ -2242,14 +2250,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Vidro (LiquidGlass) nos cartões de estado e do carro, no painel lateral.
+     * Vidro (LiquidGlass) nos cartões flutuantes (estado, câmera, carro, atualização).
      * Desligado (Ajustes → Tela) ou no modo economia, os cartões voltam ao fundo
-     * grafite de sempre. Vídeo, Estrada e barra lateral nunca entram no vidro:
+     * grafite de sempre. Cena, vídeo e barra de baixo nunca entram no vidro:
      * a superfície de vídeo/3D não pode ser hospedada pelo ComposeView da biblioteca.
      */
     private fun applyLiquidGlass() {
         val on = prefs.getBoolean("liquidGlass", true) && !prefs.getBoolean("economyMode", false)
-        for (card in listOf(b.statusCard, b.carCard)) {
+        for (card in listOf(b.statusCard, b.infoCard, b.carCard, b.updateCard)) {
             if (on) {
                 card.background = null
                 card.glassBackground(Glass.Regular, 24f)
@@ -2597,7 +2605,9 @@ class MainActivity : AppCompatActivity() {
         val economyBox = check(getString(R.string.std_economy), "economyMode", false)
         val dynamicBox = check(getString(R.string.std_dynamic_theme), "dynamicTheme", true)
         val glassBox = check(getString(R.string.std_liquid_glass), "liquidGlass", true)
-        note("Vidro só nos cartões de estado e do carro, no painel lateral. No modo economia ele desliga sozinho.")
+        note("Vidro nos cartões flutuantes sobre a cena/vídeo. No modo economia ele desliga sozinho e os cartões voltam ao grafite.")
+        val startRoadBox = check(getString(R.string.std_start_road), "startRoad", true)
+        note("Desligado, o app abre no vídeo grande e a Estrada fica no botão da barra de baixo.")
         if (Build.VERSION.SDK_INT < 31) note("Tema dinâmico precisa de Android 12 ou mais novo.")
         val privacyBox = check(getString(R.string.std_screen_privacy), "screenPrivacy", false)
         val vibrateBox = check(getString(R.string.std_vibrate), "vibrateButtons", true)
@@ -2654,6 +2664,7 @@ class MainActivity : AppCompatActivity() {
                 .putBoolean("economyMode", economyBox.isChecked)
                 .putBoolean("dynamicTheme", dynamicBox.isChecked)
                 .putBoolean("liquidGlass", glassBox.isChecked)
+                .putBoolean("startRoad", startRoadBox.isChecked)
                 .putBoolean("screenPrivacy", privacyBox.isChecked)
                 .putBoolean("vibrateButtons", vibrateBox.isChecked)
                 .putBoolean("nightDim", nightBox.isChecked)
