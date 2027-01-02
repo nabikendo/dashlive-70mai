@@ -130,7 +130,7 @@
                 android:background="@drawable/bg_pill"
                 android:contentDescription="Sair da tela cheia"
                 android:src="@drawable/ic_close"
-                android:tint="#FFFFFFFF"
+                app:tint="#FFFFFFFF"
                 android:visibility="gone" />
         </FrameLayout>
 
@@ -388,25 +388,25 @@
                                 android:id="@+id/carTurnLeft"
                                 style="@style/CarLight"
                                 android:src="@drawable/ic_turn_left"
-                                android:tint="@color/light_turn" />
+                                app:tint="@color/light_turn" />
 
                             <ImageView
                                 android:id="@+id/carLowBeam"
                                 style="@style/CarLight"
                                 android:src="@drawable/ic_beam_low"
-                                android:tint="@color/light_turn" />
+                                app:tint="@color/light_turn" />
 
                             <ImageView
                                 android:id="@+id/carHighBeam"
                                 style="@style/CarLight"
                                 android:src="@drawable/ic_beam_high"
-                                android:tint="@color/light_high" />
+                                app:tint="@color/light_high" />
 
                             <ImageView
                                 android:id="@+id/carTurnRight"
                                 style="@style/CarLight"
                                 android:src="@drawable/ic_turn_right"
-                                android:tint="@color/light_turn" />
+                                app:tint="@color/light_turn" />
                         </LinearLayout>
                     </LinearLayout>
                 </com.wexpa.liquidglass.LiquidGlassView>
@@ -474,7 +474,7 @@
                                 android:layout_height="22dp"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_download"
-                                android:tint="@color/on_primary" />
+                                app:tint="@color/on_primary" />
 
                             <TextView
                                 android:id="@+id/btnUpdateNowText"

@@ -1,6 +1,7 @@
 package com.dashlive.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.location.Location
@@ -42,6 +43,7 @@ internal class Gps(private val a: Activity, private val onFix: (Fix) -> Unit) {
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     }
 
+    @SuppressLint("MissingPermission") // [allowed] confere
     fun start() {
         if (on) return
         if (!allowed) {
@@ -62,6 +64,7 @@ internal class Gps(private val a: Activity, private val onFix: (Fix) -> Unit) {
     }
 
     /** Última posição que o Android conhece, sem ligar o GPS. */
+    @SuppressLint("MissingPermission") // [allowed] confere
     fun lastKnown(): Pair<Double, Double>? = if (!allowed) null else runCatching {
         (lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER))
             ?.let { it.latitude to it.longitude }

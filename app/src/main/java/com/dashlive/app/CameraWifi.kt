@@ -166,7 +166,8 @@ internal class CameraWifi(
 
         /** Com a permissão de localização o Android diz o nome da rede; sem ela, a câmera é que diz (acima). */
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            val info = (if (Build.VERSION.SDK_INT >= 29) caps.transportInfo else null) as? WifiInfo ?: return
+            if (Build.VERSION.SDK_INT < 29) return
+            val info = caps.transportInfo as? WifiInfo ?: return
             handler.post { if (own === this) learn(info.ssid.orEmpty().trim('"')) }
         }
 
