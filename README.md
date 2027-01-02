@@ -1,6 +1,6 @@
 # DashLive 70mai
 
-O DashLive exibe o vídeo ao vivo da câmera **70mai A200 (DR2210)** em celulares e tablets Android. No modo **Estrada**, você acompanha a posição dos veículos em uma cena 3D ou sobre a imagem da câmera. Um adaptador OBD2 Bluetooth é opcional para consultar dados do carro.
+O DashLive exibe o vídeo ao vivo da câmera **70mai A200 (DR2210)** em celulares e tablets Android. Ele abre na **Estrada**: a cena 3D ao redor do carro em tela cheia, com os veículos detectados e a rua real do mapa. O vídeo grande fica a um toque, no botão **Vídeo** da barra de baixo. Um adaptador OBD2 Bluetooth é opcional para consultar dados do carro.
 
 **[Baixar o APK estável](https://github.com/nabikendo/dashlive-70mai/releases/latest)** · [Novidades da v1.13.0](RELEASE_NOTES.md)
 
@@ -9,7 +9,7 @@ O DashLive exibe o vídeo ao vivo da câmera **70mai A200 (DR2210)** em celulare
 1. Em um aparelho ARM com Android 8.0 ou superior, abra a release estável e baixe o arquivo `DashLive-v1.13.0.apk` em **Assets**. Abra o APK e confirme a instalação no Android.
 2. Ligue a A200 e conecte o aparelho à rede Wi-Fi da câmera. Feche o aplicativo da 70mai caso ele esteja usando a transmissão.
 3. Abra o DashLive. Use **Câmeras** para alternar entre a frontal e a traseira, se instalada. A A200 transmite uma lente por vez.
-4. Para abrir a visualização **Estrada**, selecione a lente frontal. Se o vídeo não carregar, toque em **Reconectar**. A opção **Ajustes → Forçar RTSP por TCP** também está disponível.
+4. O app abre na **Estrada** (dá para desligar em **Ajustes → Tela → Abrir na Estrada**). Toque em **Vídeo** para ver a imagem grande da câmera e em **Estrada** para voltar à cena. Se o vídeo não carregar, toque em **Reconectar**. A opção **Ajustes → Forçar RTSP por TCP** também está disponível.
 
 Para atualizar uma instalação da versão estável ou da prévia anterior, conecte o aparelho à internet e use **Ajustes → Outros → Verificar atualização**. O Android instala a atualização sobre o DashLive e preserva os ajustes. O aplicativo **DashLive teste** usa um pacote separado.
 
@@ -17,11 +17,11 @@ Para atualizar uma instalação da versão estável ou da prévia anterior, cone
 
 | Recurso | Como funciona |
 | --- | --- |
-| Vídeo ao vivo | A A200 envia a imagem por RTSP pela rede Wi-Fi local. Há controles de reconexão, troca de lente e tela cheia. |
-| Modo Estrada | O detector identifica veículos e pessoas no próprio aparelho. A cena 3D acompanha as ruas do OpenStreetMap quando há dados disponíveis. Você também pode exibir as detecções sobre o vídeo. |
+| Vídeo ao vivo | A A200 envia a imagem por RTSP pela rede Wi-Fi local, em tela cheia a um toque. Há controles de reconexão, troca de lente e tela cheia. |
+| Estrada (tela principal) | Cena 3D ao redor do carro em tela cheia, com poucos botões grandes. O detector identifica veículos e pessoas no próprio aparelho e só desenha o que realmente detectou — sem detecção, a cena fica limpa. A cena acompanha as ruas do OpenStreetMap quando há dados disponíveis, e as detecções também podem aparecer sobre o vídeo. |
 | Mapas offline | Em **Ajustes → Mapas offline**, escolha a região pela localização ou por um link do OpenStreetMap. O download pode ser retomado, e a Estrada consulta os dados salvos antes de buscar ruas na internet. |
-| Painel OBD2 | Com um adaptador ELM327 Bluetooth pareado, o painel mostra velocidade, rotação e outros dados fornecidos pelo veículo. A leitura de setas e faróis é específica do Ford Ka testado. |
-| Controles no celular | A barra compacta reúne **Câmeras**, **Reconectar**, **Tela cheia**, **Estrada** e **Ajustes**. OBD2, diagnóstico, atualização e Android Auto ficam em **Ajustes → Outros**. |
+| Cartões de vidro | Estado da câmera, OBD2 e atualização flutuam em cartões de vidro sobre a cena/vídeo (desligável em **Ajustes → Tela**; no modo economia voltam ao grafite). Com um adaptador ELM327 Bluetooth pareado, o cartão do carro mostra velocidade, rotação e outros dados fornecidos pelo veículo. A leitura de setas e faróis é específica do Ford Ka testado. |
+| Controles no celular | A barra de baixo reúne **Estrada/Vídeo**, **Câmeras**, **Reconectar**, **Tela cheia** e **Ajustes** (só ícones no celular). OBD2, diagnóstico, atualização e Android Auto ficam em **Ajustes → Outros**. |
 
 ## Alertas experimentais
 
