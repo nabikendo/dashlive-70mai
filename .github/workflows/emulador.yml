@@ -1,0 +1,90 @@
+name: Emulador
+
+# Instala o APK publicado num Android de verdade (emulado), por cima da versão anterior, e usa o app com uma A200 de
+# mentira. É o que os testes de tela não cobrem: o APK que passou pelo R8, a cena 3D, o vídeo e a galeria.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulador-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NOVO: v1.15.0-rc.1
+  ANTERIOR: v1.14.0
+
+jobs:
+  usar:
+    name: ${{ matrix.nome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: "tablet, Android 14", android: "android-34", largura: 1280, altura: 800, dpi: 160, giro: landscape }
+          - { nome: "celular, Android 17", android: "android-37.0", largura: 540, altura: 1170, dpi: 225, giro: portrait }
+    env:
+      IMAGEM: system-images;${{ matrix.android }};google_apis;x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Aceleração, Android, APKs e vídeo
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          (yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" platform-tools emulator "$IMAGEM" > sdk.txt 2>&1 || tail -5 sdk.txt) &
+          (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null && bash .github/emulador/video.sh "$PWD/video.h264") &
+          for v in "$NOVO" "$ANTERIOR"; do
+            curl -fsSL --retry 3 -o "$v.apk" "https://github.com/$GITHUB_REPOSITORY/releases/download/$v/DashLive-$v.apk"
+          done
+          wait
+          ls -l ./*.apk video.h264 "$ANDROID_HOME/emulator/emulator"
+
+      - name: Ligar o Android
+        run: |
+          A="$HOME/.android/avd"
+          mkdir -p "$A/t.avd"
+          printf 'path=%s\ntarget=%s\n' "$A/t.avd" "${{ matrix.android }}" > "$A/t.ini"
+          cat > "$A/t.avd/config.ini" <<FIM
+          AvdId=t
+          PlayStore.enabled=false
+          abi.type=x86_64
+          disk.dataPartition.size=6G
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=4
+          hw.ramSize=4096
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          hw.gps=yes
+          hw.keyboard=yes
+          hw.lcd.width=${{ matrix.largura }}
+          hw.lcd.height=${{ matrix.altura }}
+          hw.lcd.density=${{ matrix.dpi }}
+          hw.initialOrientation=${{ matrix.giro }}
+          image.sysdir.1=system-images/${{ matrix.android }}/google_apis/x86_64/
+          tag.id=google_apis
+          FIM
+          sed -i 's/^ *//' "$A/t.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+            -camera-back none -camera-front none -no-metrics > emulador.txt 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 420 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed 2>/dev/null)" = 1 ]; do sleep 2; done' || { tail -20 emulador.txt; exit 1; }
+
+      - name: Usar o app
+        run: python3 -u .github/emulador/roteiro.py "$NOVO.apk" "$ANTERIOR.apk" video.h264 saida
+
+      - name: Guardar as fotos da tela e os registros
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulador-${{ matrix.android }}
+          path: |
+            saida
+            emulador.txt
+          if-no-files-found: ignore
