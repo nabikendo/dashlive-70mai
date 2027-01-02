@@ -22,6 +22,7 @@ Correções:
 - Alternar as câmeras continua com a Estrada aberta depois de sair e voltar.
 - O traçado das ruas não sai mais do lugar antes das curvas.
 - As viagens e a última posição ficam fora do backup do Google.
+- O app não fecha mais com erro quando o Android encerra ou recria a tela com a Estrada 3D montada: por exemplo, ao mudar o tamanho da letra ou o idioma do aparelho.
 
 Limitações conhecidas: **nada disto foi testado no tablet nem no carro.** O aviso de colisão foi medido com vídeos públicos de outra câmera; com a A200 os números serão outros. O atraso da câmera limita o aviso em velocidade alta, e ele ainda é fraco para pedestres acima de 30 km/h e em curvas fechadas. A voz precisa de uma voz em português instalada no aparelho.
 

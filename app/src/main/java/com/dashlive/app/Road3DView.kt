@@ -74,6 +74,8 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
     private val loaders = ArrayList<ResourceLoader>()
     private val assets = ArrayList<FilamentAsset>()
     private val entities = ArrayList<Int>()
+    /** Materiais criados aqui (os dos modelos 3D são liberados com eles). */
+    private val ownMaterials = ArrayList<MaterialInstance>()
     private var running = false
     private var lastFrame = 0L
     private var travel = 0f      // metros andados (move faixas e postes)
@@ -139,6 +141,8 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
             e.destroyEntity(ent)
             EntityManager.get().destroy(ent)
         }
+        // depois das peças que os usam e antes de destroyMaterials: se sobrar um, o Filament derruba o app
+        for (mi in ownMaterials) e.destroyMaterialInstance(mi)
         for (asset in assets) assetLoader.destroyAsset(asset)
         for (l in loaders) l.destroy()
         assetLoader.destroy()
@@ -226,6 +230,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         }
         val mi = materials.createMaterialInstance(key, IntArray(8), "dashlive", null)
             ?: throw IllegalStateException("material 3D indisponível")
+        ownMaterials += mi
         mi.setParameter("baseColorFactor", r, g, b, a)
         if (!unlit) {
             mi.setParameter("metallicFactor", 0f)
