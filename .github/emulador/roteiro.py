@@ -458,6 +458,7 @@ def part_janela():
             open_app()
             time.sleep(6)
             tap("Pular")
+        tap("btnRoad")  # sem placa de vídeo, a cena 3D leva segundos por quadro e trava o emulador
         live()
         for scale in ("1", "0"):
             for x in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
@@ -474,6 +475,7 @@ def part_janela():
             time.sleep(6)
             where(f"{name}_inicio", f"{step}, tela inicial", must)
             sh("am start -a android.intent.action.VIEW_DOWNLOADS")
+            time.sleep(4)  # girar no instante em que outro app abre trava a janela no Android 17 (erro dele)
             turn(1)
             where(f"{name}_deitado", f"{step}, outro app deitado", must)
             turn(0)
