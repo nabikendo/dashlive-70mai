@@ -1,4 +1,4 @@
-## DashLive 1.15.0 (em preparação)
+## DashLive 1.15.0
 
 Aviso de colisão que enxerga de dia, Wi-Fi da câmera sem passar pelas configurações, vídeo dos últimos 30 s e avisos fáceis de ler dirigindo.
 
