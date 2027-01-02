@@ -1,3 +1,30 @@
+## DashLive 1.15.0 (em preparação)
+
+Aviso de colisão que enxerga de dia, Wi-Fi da câmera sem passar pelas configurações, vídeo dos últimos 30 s e avisos fáceis de ler dirigindo.
+
+- **Aviso de colisão.** De dia, ele deixava de ver a maioria dos carros à frente. Agora vê bem mais longe, e conta o tempo até bater já descontando o atraso de ~1 s da câmera. Também avisa quando você fica colado no carro da frente.
+- **Distância em segundos.** O cartão da Estrada mostra o carro da frente em segundos e em metros. A Estrada e o aviso usam o mesmo número.
+- **Avisos grandes.** Radar, curva, lombada, limite, placa de PARE e "O carro da frente andou" aparecem numa faixa no alto. O som do limite e do radar tem botão próprio para desligar.
+- **Avisos por voz (opcional).** Em Ajustes → Avisos na Estrada, o app fala "Radar em 300 metros, limite 60" em vez de bipar. Colisão e saída de faixa continuam com bipe.
+- **Avisos do carro.** Com o OBD2: motor quente, bateria fraca ou sem carregar e tanque baixo.
+- **Foto e "Salvar 30 s".** Dois botões na barra guardam o momento na galeria, no álbum DashLive. Num "FREIE!", o vídeo é salvo sozinho (dá para desligar). É a imagem ao vivo, em 640×360; a gravação completa continua no cartão da câmera.
+- **Wi-Fi da câmera.** Toque em "Procurando a câmera" e digite a senha uma vez. No Android 13 ou mais novo, depois disso o app entra sozinho quando a câmera liga, mesmo com o Wi-Fi de casa por perto. Do Android 10 ao 12, o sistema pergunta a cada vez.
+- **Janela flutuante.** A câmera pequena por cima do Waze ou do Maps, pelo botão Janela. Em Ajustes → Tela, dá para ela abrir sozinha ao sair do app (Android 12 ou mais novo).
+- **Viagens.** Distância, tempo, média e velocidade máxima de cada uma, arquivo GPX para compartilhar ou salvar, e apagar.
+- **Mapas offline.** Atualizar não apaga mais o mapa que você tem: ele só sai quando o novo chegou inteiro. Uma atualização que parou continua de onde estava.
+- **App menor.** De 39 para 30 MB.
+
+Correções:
+
+- O limite de velocidade e o radar acompanham a rua também no estilo "sobre o vídeo". Antes o app podia seguir apitando por um limite antigo.
+- A linha de avisos não vaza mais do cartão, e curva e radar vêm antes do nome da rua.
+- A reprodução de uma viagem continua quando você sai do app e volta, e o GPS religa quando ela para.
+- Alternar as câmeras continua com a Estrada aberta depois de sair e voltar.
+- O traçado das ruas não sai mais do lugar antes das curvas.
+- As viagens e a última posição ficam fora do backup do Google.
+
+Limitações conhecidas: **nada disto foi testado no tablet nem no carro.** O aviso de colisão foi medido com vídeos públicos de outra câmera; com a A200 os números serão outros. O atraso da câmera limita o aviso em velocidade alta, e ele ainda é fraco para pedestres acima de 30 km/h e em curvas fechadas. A voz precisa de uma voz em português instalada no aparelho.
+
 ## DashLive 1.14.0
 
 Layout novo e vidro nos cartões: a Estrada vira a tela principal, estilo painel de carro moderno.

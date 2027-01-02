@@ -61,7 +61,7 @@ class AdasConfig(private val prefs: SharedPreferences) {
         get() = prefs.getInt("adas_frame_skip", 3).coerceIn(1, 10)
         set(v) = prefs.edit().putInt("adas_frame_skip", v.coerceIn(1, 10)).apply()
 
-    /** Distância focal em px no tamanho do vídeo (640×360); 0 = padrão 0,8 × largura. */
+    /** Distância focal em px no tamanho do vídeo (640×360); 0 = a da A200 (ver `Lens`). */
     var calibrationFPx: Float
         get() = prefs.getFloat("adas_calibration_f_px", 0f)
         set(v) = prefs.edit().putFloat("adas_calibration_f_px", v).apply()

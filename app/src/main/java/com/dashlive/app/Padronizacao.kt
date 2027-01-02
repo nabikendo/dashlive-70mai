@@ -157,13 +157,14 @@ object SettingsSearch {
 object StandardTexts {
     const val WHATS_NEW_TITLE = "Novidades do DashLive"
     val WHATS_NEW = """
-        • Ajustes mais completos: tela 90/120 FPS (só o que o aparelho oferece), modo economia, tema dinâmico, privacidade na tela e vibração dos botões liga/desliga.
-        • Trava opcional com biometria ao abrir o app (desligada por padrão).
-        • Backup das configurações: exportar e importar em JSON, sem endereço da câmera, sem posição e sem adaptador OBD.
-        • Diagnóstico compartilhável (arquivo ou texto), busca nos ajustes, feedback e compartilhar o app.
-        • Introdução na primeira abertura, permissões explicadas, página de privacidade e agradecimentos.
-        • Atalhos no ícone (Estrada, Câmeras, Ajustes) e ícone temático.
-        • Idioma: português completo; inglês parcial (a seção nova dos Ajustes) — o resto da tela continua em português por enquanto.
+        • Aviso de colisão que enxerga de dia e desconta o atraso da câmera. Continua experimental: é uma ajuda, não um sistema de segurança.
+        • Distância do carro da frente em segundos, e avisos grandes de radar, curva, lombada e limite. Em Ajustes → Avisos na Estrada, o app pode falar em vez de bipar.
+        • Foto e "Salvar 30 s": guardam o momento na galeria, no álbum DashLive. Num "FREIE!", o vídeo é salvo sozinho.
+        • Wi-Fi da câmera: toque em "Procurando a câmera" e digite a senha uma vez; depois o app entra sozinho quando ela liga (Android 13 ou mais novo).
+        • Janela flutuante: a câmera pequena por cima do Waze ou do Maps (botão Janela, ou em Câmeras).
+        • Avisos do carro pelo OBD2: motor quente, bateria fraca e tanque baixo.
+        • Viagens: números de cada uma, arquivo GPX para compartilhar e apagar. Ficam fora do backup do Google.
+        • Mapas offline: atualizar não apaga mais o mapa que você tem.
     """.trimIndent()
 
     const val PRIVACY_TITLE = "Privacidade"
@@ -171,9 +172,10 @@ object StandardTexts {
         O DashLive não tem conta nem servidor próprio e não envia seus dados para o desenvolvedor.
 
         • Vídeo: vem da sua câmera 70mai pela rede Wi-Fi local. Não sai do aparelho.
+        • Fotos e vídeos salvos: ficam na galeria, no álbum DashLive. Se a galeria faz backup na nuvem (como o Google Fotos), eles vão junto.
         • Wi-Fi da câmera: o nome e a senha que o app usa para entrar nela ficam só no aparelho, fora do backup do Google e do backup das configurações.
-        • Posição: para desenhar a rua real na Estrada, a posição do GPS é enviada aos servidores do OpenStreetMap (Overpass), junto com o pedido das ruas em volta. Com mapas offline baixados, a Estrada usa o mapa guardado e não precisa dessa consulta.
-        • Viagens: com a Estrada aberta, a viagem é gravada em CSV só no aparelho (pasta do app). Nada é enviado, nem para o backup do Google.
+        • Posição: para desenhar a rua real na Estrada, a posição do GPS é enviada aos servidores do OpenStreetMap (Overpass), junto com o pedido das ruas em volta. Com mapas offline baixados, a Estrada usa o mapa guardado e não precisa dessa consulta. Para baixar a cidade onde você está, a posição vai uma vez à busca do OpenStreetMap (Nominatim).
+        • Viagens: com a Estrada aberta, a viagem é gravada em CSV só no aparelho (pasta do app). Nada é enviado, nem para o backup do Google. Um arquivo GPX só sai se você compartilhar ou salvar.
         • Diagnóstico e feedback: só saem do aparelho se você tocar em compartilhar/enviar, e vão para onde você escolher.
         • Atualização: consulta as Releases do GitHub (github.com/nabikendo/dashlive-70mai) quando há internet.
         • Backup das configurações: o JSON exportado não leva endereço da câmera, URL personalizada, adaptador OBD nem posição.
