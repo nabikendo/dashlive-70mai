@@ -77,6 +77,8 @@ android {
             it.maxHeapSize = "2g"
             it.maxParallelForks = 3 // as telas (Robolectric) são lentas: as classes rodam em paralelo
             it.systemProperty("robolectric.createActivityContexts", "true")
+            // o Android de mentira também vem do espelho (ver settings.gradle.kts)
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             it.systemProperty("dashlive.telas", layout.buildDirectory.dir("telas").get().asFile.path)
         }
     }

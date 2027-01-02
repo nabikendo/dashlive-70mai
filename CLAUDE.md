@@ -94,6 +94,7 @@ Repositório: github.com/nabikendo/dashlive-70mai (público, licença MIT). Fala
 
 ## Build e publicação
 - CI: `.github/workflows/testes.yml` roda em cada PR (testes, lint e APK final com R8; imagens das telas no anexo `telas-e-relatorios`; sem a chave). `.github/workflows/build.yml` na main, tags e `preview/*` (precisa de Gradle 9.9.4 para o AGP 9.5.3/Kotlin 2.5; sem wrapper no repositório, quem manda é o `gradle-version` do workflow). Baixa o modelo `efficientdet_lite0.tflite` para `app/src/main/assets/` (fora do git).
+- O Maven Central às vezes recusa downloads às máquinas do GitHub (erro 429). O arquivo de 165 MB do Robolectric (`nativeruntime-dist-compat`) e o Android dos testes vêm do espelho do Google (`settings.gradle.kts` e `testOptions`), e o Gradle insiste até 8 vezes (`gradle.properties`). Se o Robolectric mudar de versão, confira se o espelho tem a nova.
 - A assinatura vem dos segredos `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD`. A chave NÃO está no repositório.
 - Release: criar a tag `vX.Y.Z` no GitHub (Releases → Draft a new release); a Action anexa `DashLive-vX.Y.Z.apk`. Atualizar `appVersionName`/`appVersionCode` padrão em `app/build.gradle.kts`.
 - Build local (no PC): precisa de JDK 17+ , Gradle 9.9.4 e Android SDK 37.1; `gradle :app:testDebugUnitTest :app:assembleDebug`. Neste PC as ferramentas estão em `C:\Users\Ariane\dev-tools` (jdk17, gradle-8.7, android-sdk, mingit): defina `JAVA_HOME` e `ANDROID_HOME` para elas (as versões antigas de lá, gradle-8.7/SDK 34, não servem mais).
