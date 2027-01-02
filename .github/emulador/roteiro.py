@@ -1,8 +1,9 @@
 """Usa o app num Android emulado como uma pessoa usaria, com a A200 de mentira (a200.py).
 
 Uso: roteiro.py <parte> <novo.apk> <antigo.apk> <video.h264> <pasta de saída>
-Partes: estrada (atualização por cima da versão anterior e cena 3D), video, ajustes, toques e janela (a flutuante,
-antes e depois da correção: aí o "antigo" é a 1.15.0-rc.1).
+Partes: estrada (atualização por cima da versão anterior e cena 3D), video, ajustes, toques, janela (a flutuante por
+cima de outros apps) e defeito (a janela que abria fora da tela). Nas duas últimas o "antigo" é a 1.15.0-rc.1, e elas
+mostram o antes e o depois da correção.
 Termina com erro se algum passo falhar. As fotos de cada tela ficam na pasta de saída.
 """
 import os
@@ -432,7 +433,7 @@ def where(name, step, must):
     shot(name)
     info = f"{share:.0%} de {box} na tela {screen}" if box else f"não há janela; tela {screen}"
     if must:
-        return check(box and share > 0.5, f"{step}: a janela aparece", info)
+        return check(box and share > 0.95, f"{step}: a janela aparece", info)
     print(f"{'aparece' if box and share > 0.5 else 'NÃO APARECE'} {step}:", info, flush=True)
 
 
@@ -483,12 +484,71 @@ def part_janela():
             time.sleep(3)
         print(*re.findall(r"janela fora da tela.*", adb("logcat", "-d", "-s", "DashLive")), sep="\n", flush=True)
         adb("logcat", "-b", "main", "-c")
-    # abrir sozinha ao sair do app
+    alone()
+
+
+def float_():
+    """Abre a janela flutuante. Com a tela sempre mudando, às vezes o Android não diz o que está escrito nela."""
+    for _ in range(3):
+        if not pinned()[1] and find("btnChannel", 6) and tap("btnChannel") and find("Janela flutuante", 6):
+            tap("Janela flutuante")
+            time.sleep(6)
+        if pinned()[1]:
+            return True
+        sh("input keyevent KEYCODE_BACK")
+        open_app()
+        time.sleep(3)
+    return False
+
+
+def part_defeito():
+    """O que está atrás do app se fecha assim que aparece: a tela gira no meio da abertura da janela."""
+    print(adb("install", "-r", f"{HERE}/../../atras.apk").strip(), flush=True)
+    for apk, when, must in ((OLD, "antes da correção", False), (NEW, "com a correção", True)):
+        sh(f"pm uninstall {P}")
+        print(adb("install", "-g", apk, t=300).strip(), flush=True)
+        open_app()
+        time.sleep(6)
+        tap("Pular")
+        tap("btnRoad")  # o vídeo é mais leve que a cena 3D
+        live()
+        for i, how in enumerate(("refeito", "refeito", "voltou")):
+            name, step = f"{'2' if must else '1'}_{i}{how}", f"{when}, {i + 1}ª vez ({how})"
+            turn(None)
+            sh("am force-stop teste.atras; am start -W -n teste.atras/.Some")
+            time.sleep(2)
+            open_app()
+            time.sleep(4)
+            if how == "refeito":
+                sh("am kill teste.atras")
+            adb("logcat", "-b", "main", "-c")
+            if not float_():
+                check(not must, f"{step}: abre a janela")
+                continue
+            seen = adb("logcat", "-d", "-s", "Atras", "DashLive")
+            print("  o app de trás:", *re.findall(r"Atras\s*: (.*)", seen), "|", *re.findall(r"janela fora da tela.*", seen), flush=True)
+            where(f"{name}_inicio", f"{step}, tela inicial", must)
+            sh("am start -a android.intent.action.VIEW_DOWNLOADS")
+            turn(1)
+            where(f"{name}_deitado", f"{step}, outro app deitado", must)
+            turn(0)
+            where(f"{name}_em_pe", f"{step}, outro app em pé", must)
+            print(" ", *re.findall(r"janela fora da tela.*", adb("logcat", "-d", "-s", "DashLive")), sep="\n  ", flush=True)
+            open_app()
+            time.sleep(5)
+            if must:
+                check(pinned()[1] is None, f"{step}: volta à tela inteira")
+                alive(step)
+    alone()
+
+
+def alone():
+    """Abrir sozinha ao sair do app. O emulador está em inglês, e este ajuste tem tradução."""
     turn(None)
     open_app()
     time.sleep(3)
     tap("btnSettings")
-    if scroll_to("deixar a câmera numa janela"):
+    if scroll_to("floating window when leaving"):
         tap("Salvar")
         for scale in ("1", "0"):
             for x in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
@@ -499,6 +559,7 @@ def part_janela():
             sh("input keyevent KEYCODE_HOME")
             time.sleep(6)
             where(f"3_sozinha_anim{scale}", f"sozinha ao sair, {'com' if scale == '1' else 'sem'} animações", True)
+            shot(f"3_sozinha_anim{scale}_fim")
         alive("sozinha ao sair")
         print(*re.findall(r"janela fora da tela.*", adb("logcat", "-d", "-s", "DashLive")), sep="\n", flush=True)
 
@@ -512,7 +573,8 @@ size, density = ([int(x) for x in re.findall(r"\d+", sh(f"wm {x}").splitlines()[
 W, H, DP = max(size), min(size), density[0] / 160
 TABLET = H / DP >= 600
 print("Android", sh("getprop ro.build.version.release").strip(), "•", f"{W}x{H}, {density[0]} dpi •", "tablet" if TABLET else "celular", "•", PART, flush=True)
-settle()
+if not os.environ.get("SEM_ESPERA"):
+    settle()
 camera_on()
 threading.Thread(target=drive, daemon=True).start()
 adb("logcat", "-b", "all", "-c")
