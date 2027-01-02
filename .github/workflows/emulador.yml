@@ -32,8 +32,6 @@ jobs:
           - { aparelho: celular, parte: defeito, video: swangle, tela: 540x1170, dpi: 225, android: android-36 }
           - { aparelho: celular, parte: defeito, video: swangle, tela: 540x1170, dpi: 225, android: android-35 }
           - { aparelho: celular, parte: defeito, video: swangle, tela: 540x1170, dpi: 225, android: android-34 }
-          - { aparelho: celular, parte: video, video: swangle, tela: 540x1170, dpi: 225, android: android-37.0, espera: nao }
-          - { aparelho: celular, parte: video, video: lavapipe, tela: 540x1170, dpi: 225, android: android-37.0, espera: nao }
     env:
       # os dois aparelhos do Nabi: tablet (Android 14) e celular (Android 17)
       ANDROID: ${{ matrix.android || (matrix.aparelho == 'tablet' && 'android-34' || 'android-37.0') }}

@@ -417,10 +417,14 @@ def part_toques():
 
 def pinned():
     """Quanto da janela flutuante aparece na tela de agora (None = não há janela), onde ela está e o tamanho da tela."""
-    for c in ("am stack list", "dumpsys activity activities"):
-        if m := re.search(r"mBounds=Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)[^}]*?mWindowingMode=pinned", sh(c)):
+    m = size = None
+    for _ in range(4):
+        for c in ("am stack list", "dumpsys activity activities"):
+            m = m or re.search(r"mBounds=Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)[^}]*?mWindowingMode=pinned", sh(c))
+        if size := re.search(r"cur=(\d+)x(\d+)", sh("dumpsys window displays")):
             break
-    w, h = (int(x) for x in re.search(r"cur=(\d+)x(\d+)", sh("dumpsys window displays")).groups())
+        time.sleep(1)
+    w, h = (int(x) for x in size.groups()) if size else (0, 0)
     if not m:
         return None, None, (w, h)
     l, t, r, b = (int(x) for x in m.groups())
@@ -502,7 +506,7 @@ def float_():
 
 
 def part_defeito():
-    """O que está atrás do app se fecha assim que aparece: a tela gira no meio da abertura da janela."""
+    """Atrás do app há uma tela transparente: o Android gira a tela no meio da abertura da janela (ver atras.sh)."""
     print(adb("install", "-r", f"{HERE}/../../atras.apk").strip(), flush=True)
     for apk, when, must in ((OLD, "antes da correção", False), (NEW, "com a correção", True)):
         sh(f"pm uninstall {P}")
@@ -512,14 +516,14 @@ def part_defeito():
         tap("Pular")
         tap("btnRoad")  # o vídeo é mais leve que a cena 3D
         live()
-        for i, how in enumerate(("refeito", "refeito", "voltou")):
-            name, step = f"{'2' if must else '1'}_{i}{how}", f"{when}, {i + 1}ª vez ({how})"
+        for i, how in enumerate(("fica", "fecha", "refeita e fecha", "fica")):
+            name, step = f"{'2' if must else '1'}_{i}{how[:3]}", f"{when}, {i + 1}ª vez ({how})"
             turn(None)
-            sh("am force-stop teste.atras; am start -W -n teste.atras/.Some")
+            sh(f"am force-stop teste.atras; am start -W -n teste.atras/.{'Fica' if how == 'fica' else 'Fecha'}")
             time.sleep(2)
             open_app()
             time.sleep(4)
-            if how == "refeito":
+            if "refeita" in how:
                 sh("am kill teste.atras")
             adb("logcat", "-b", "main", "-c")
             if not float_():
