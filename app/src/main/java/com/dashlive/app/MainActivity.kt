@@ -139,7 +139,7 @@ class MainActivity : AppCompatActivity() {
     /** Velocidade do seu carro para o ADAS (OBD tem prioridade; GPS quando o OBD não está fresco). */
     @Volatile private var egoKmh: Float? = null
     @Volatile private var egoAt = 0L
-    private fun egoSpeed(): Float? = egoKmh?.takeIf { SystemClock.elapsedRealtime() - egoAt < 3000 }
+    internal fun egoSpeed(): Float? = egoKmh?.takeIf { SystemClock.elapsedRealtime() - egoAt < 3000 }
     private val detecting = java.util.concurrent.atomic.AtomicBoolean(false)
     private var detCount = 0
     private var detFps = 0
@@ -179,7 +179,7 @@ class MainActivity : AppCompatActivity() {
                 if (roadDemo && routeSim == null && SystemClock.uptimeMillis() % 3000 < 90) roadMap.route.carLatLon()?.let { roadMap.feed(it.first, it.second) }
                 // sem posição nova há 4 s (túnel, garagem): não mostra velocidade velha
                 // (na rota de teste a velocidade vem da rota, não do GPS)
-                if (gpsOn && !obdFresh && !fakeMap && !replaying && SystemClock.elapsedRealtime() - lastFixAt > 4000) b.roadView.speedKmh = null
+                if (gpsOn && !obdFresh && !fakeMap && !trips.replaying && SystemClock.elapsedRealtime() - lastFixAt > 4000) b.roadView.speedKmh = null
             }
             if (roadDemo) {
                 val t = SystemClock.uptimeMillis() / 1000f
@@ -349,7 +349,7 @@ class MainActivity : AppCompatActivity() {
         b.btnAuto.setOnClickListener { openAndroidAuto() }
         b.btnRoad.setOnClickListener { toggleRoad() }
         // segurar o botão Estrada: reproduz uma viagem gravada (ou para a reprodução)
-        b.btnRoad.setOnLongClickListener { showTrips(); true }
+        b.btnRoad.setOnLongClickListener { trips.show(); true }
         // câmera do celular: pelo teste (--ez phoneCam true) ou pelo menu Câmeras (guardado até trocar)
         phoneCamMode = (BuildConfig.DEBUG && intent.getBooleanExtra("phoneCam", false)) || prefs.getBoolean("phoneCamTest", false)
         if (phoneCamMode) useNative = true // o detector e o vídeo andam pelo caminho nativo
@@ -360,6 +360,7 @@ class MainActivity : AppCompatActivity() {
             nanos = { SystemClock.uptimeMillis() * 1_000_000L },
         )
         b.road3d.route = roadMap.route
+        trips = Trips(this, handler, onPoint = ::onReplayPoint, onChanged = ::onReplayChanged, toast = ::toast)
         // teste da rua do mapa sem sair do lugar: --ef mapLat -23.56 --ef mapLon -46.65 --ef mapBearing 310
         fakeMap = roadDemo && intent.hasExtra("mapLat")
         if (fakeMap) {
@@ -454,6 +455,7 @@ class MainActivity : AppCompatActivity() {
         roadDetector?.close()
         roadDetector = null
         detectExec.shutdown()
+        trips.close()
     }
 
     override fun onStart() {
@@ -463,8 +465,10 @@ class MainActivity : AppCompatActivity() {
             handler.removeCallbacks(routeTick)
             handler.post(routeTick)
         }
+        visible = true
         restartDetect()
-        if ((roadMode || adasOn) && !roadDemo) startSpeed()
+        syncGps()
+        trips.onStart()
         updateRoad3d()
         startObd()
         bindToCameraWifi()
@@ -473,6 +477,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        visible = false
+        trips.onStop()
         handler.removeCallbacksAndMessages(null)
         // a câmera guarda a última lente: se a de ré estava ligada pela seta, volta a escolhida
         if (autoRearActive) {
@@ -482,7 +488,7 @@ class MainActivity : AppCompatActivity() {
             Thread { CameraApi.setLens(ip, rear) }.start()
         }
         releasePlayer()
-        stopSpeed()
+        syncGps()
         stopObd()
         b.road3d.stop()
         roadMap.route.pause() // na volta, rua e limite só valem com uma posição nova
@@ -1050,7 +1056,7 @@ class MainActivity : AppCompatActivity() {
         // ao vivo com a A200: pergunta à câmera se está gravando e qual lente está ativa (a cada 10 s)
         handler.removeCallbacks(dvrTick)
         if (live && !phoneCamMode && customUrl.isBlank()) handler.post(dvrTick) else applyDvr(null)
-        b.overlay.visibility = if (live || replaying || (roadMode && !phone)) View.GONE else View.VISIBLE
+        b.overlay.visibility = if (live || trips.replaying || (roadMode && !phone)) View.GONE else View.VISIBLE
         b.overlay.text = "$title\n$subtitle"
     }
 
@@ -1332,7 +1338,7 @@ class MainActivity : AppCompatActivity() {
             autoRearOn = autoRearBox.isChecked
             autoRearHold = holdIds.entries.firstOrNull { it.value == holdGroup.checkedRadioButtonId }?.key ?: 3
             if (!autoRearOn && autoRearActive) setAutoRear(false)
-            if (adasOn) startSpeed() else if (!roadMode) stopSpeed()
+            syncGps()
             restartDetect()
         }
 
@@ -1538,7 +1544,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleRoad() {
         roadMode = !roadMode
-        if (roadMode) startRecorder() else { stopRecorder(); stopReplay() }
+        trips.recording = roadMode
+        if (!roadMode) trips.stop()
         if (roadMode) updateDay() // define dia/noite já ao abrir (para o modo noturno)
         applyNightDim()
         if (!phone) b.overlay.visibility = if (roadMode || b.livePill.visibility == View.VISIBLE) View.GONE else View.VISIBLE
@@ -1561,10 +1568,8 @@ class MainActivity : AppCompatActivity() {
                 useNative -> "Procurando veículos…"
                 else -> "A simulação precisa do player nativo"
             }
-            if (!roadDemo) startSpeed()
-        } else if (!adasOn) {
-            stopSpeed()
         }
+        syncGps()
         restartDetect()
     }
 
@@ -1731,19 +1736,17 @@ class MainActivity : AppCompatActivity() {
             lastFixAt = SystemClock.elapsedRealtime()
             // rua real na Estrada 3D: posição (rumo só andando; parado o GPS inventa direção)
             val bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else null
-            if (bearing != null && !replaying) lastBearing = bearing
-            // na reprodução a posição vem da viagem gravada, não do GPS
-            if (!fakeMap && !replaying) {
+            if (bearing != null) lastBearing = bearing
+            if (!fakeMap) {
                 roadMap.onLocation(loc.latitude, loc.longitude, bearing ?: lastBearing)
             }
             // velocidade limpa: parado (ou com erro maior que o valor) vira 0, sem bipe de limite à toa
             val accS = if (loc.hasSpeedAccuracy()) loc.speedAccuracyMetersPerSecond else null
             val accH = if (loc.hasAccuracy()) loc.accuracy else null
             val kmh = if (loc.hasSpeed()) GpsSpeed.kmh(loc.speed, accS, accH) else null
-            // grava o ponto da viagem (a Estrada aberta; o TripRecorder guarda 1 por segundo)
-            if (!replaying) recorder?.add(System.currentTimeMillis(), loc.latitude, loc.longitude, kmh, bearing)
+            trips.record(loc.latitude, loc.longitude, kmh, bearing)
             // com o OBD2 conectado, a velocidade do carro tem prioridade (mais precisa e sem atraso)
-            if (kmh != null && !obdFresh && !fakeMap && !replaying) {
+            if (kmh != null && !obdFresh && !fakeMap) {
                 b.roadView.speedKmh = kmh
                 egoKmh = kmh; egoAt = SystemClock.elapsedRealtime()
             }
@@ -1752,6 +1755,17 @@ class MainActivity : AppCompatActivity() {
         override fun onProviderDisabled(provider: String) { b.roadView.speedKmh = null }
         @Deprecated("Deprecated in Java")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    }
+
+    /** A tela está na frente (entre onStart e onStop)? */
+    private var visible = false
+
+    /**
+     * Liga ou desliga o GPS conforme o que está em uso agora (Estrada ou ADAS). Chamar sempre que algo
+     * disso mudar: assim ninguém esquece de religar. Na reprodução de uma viagem a posição vem dela.
+     */
+    private fun syncGps() {
+        if (visible && (roadMode || adasOn) && !roadDemo && !trips.replaying) startSpeed() else stopSpeed()
     }
 
     /** Liga o GPS para mostrar a velocidade na Estrada (pede a permissão na primeira vez). */
@@ -1773,105 +1787,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopSpeed() {
-        if (gpsOn) runCatching { lm.removeUpdates(gpsListener) }
+        if (!gpsOn) return
+        runCatching { lm.removeUpdates(gpsListener) }
         gpsOn = false
         b.roadView.speedKmh = null
     }
 
-    // ---------------------------------------------------------------- viagens gravadas (replay)
+    // ---------------------------------------------------------------- viagens gravadas
 
-    private val tripsDir by lazy { File(getExternalFilesDir(null), "viagens").apply { mkdirs() } }
-    private var recorder: TripRecorder? = null
-    private var replaying = false
+    /** Gravação e reprodução das viagens (criado no onCreate). */
+    internal lateinit var trips: Trips
     /** Último rumo conhecido (graus): parado, o GPS não dá rumo e a cena não deve virar de lado. */
     private var lastBearing: Float? = null
-    private var tripTrack: TripLog.Track? = null
-    private var tripStartAt = 0L
-
-    /** Grava a viagem enquanto a Estrada está aberta; sem nenhum ponto, o arquivo é apagado. */
-    private fun startRecorder() {
-        if (recorder != null) return
-        val now = System.currentTimeMillis()
-        runCatching { recorder = TripRecorder(File(tripsDir, TripLog.fileName(now)), now) }
-            .onFailure { android.util.Log.w("DashLive", "viagem não gravada: ${it.message}") }
-    }
-
-    private fun stopRecorder() {
-        val r = recorder ?: return
-        recorder = null
-        r.stop()
-        if (r.points == 0) r.file.delete()
-    }
 
     private val speedAlarm = SpeedAlarm()
     private val radarAlarm = RadarAlarm()
 
-    private val tripTick = object : Runnable {
-        override fun run() {
-            val tr = tripTrack ?: return
-            val p = tr.at(SystemClock.elapsedRealtime() - tripStartAt)
-            if (p == null) { stopReplay(); toast("Fim da viagem gravada"); return }
-            // rumo gravado (só existe andando); parado, fica o último
-            p.bearing?.let { lastBearing = it }
-            roadMap.onLocation(p.lat, p.lon, p.bearing ?: lastBearing)
-            p.speedKmh?.let { b.roadView.speedKmh = it; egoKmh = it; egoAt = SystemClock.elapsedRealtime() }
-            handler.postDelayed(this, 250)
-        }
+    /** A viagem gravada anda: posição, rumo e velocidade daquele dia no lugar do GPS. */
+    private fun onReplayPoint(p: TripPoint) {
+        p.bearing?.let { lastBearing = it } // só existe andando; parado, fica o último
+        roadMap.onLocation(p.lat, p.lon, p.bearing ?: lastBearing)
+        b.roadView.speedKmh = p.speedKmh
     }
 
-    /** Abre a Estrada e anda pela viagem gravada, com o mapa e a velocidade daquele dia. */
-    private fun startReplay(f: File) {
-        val tr = runCatching { TripLog.Track.load(f) }.getOrNull()
-        if (tr == null || tr.durationMs <= 0L) { toast("Viagem sem pontos: ${f.name}"); return }
-        val openedHere = !roadMode
-        if (openedHere) toggleRoad()
-        stopSpeed() // o GPS real não entra na reprodução
-        // a reprodução não é uma viagem nova: se a Estrada abriu agora, descarta o que ela começou a
-        // gravar; se já estava aberta (viagem de verdade em andamento), só encerra a gravação
-        if (openedHere) recorder?.let { r -> recorder = null; r.stop(); r.file.delete() } else stopRecorder()
-        replaying = true
+    /** A reprodução começou ou acabou: o carro muda de lugar de repente, então tudo recomeça do zero. */
+    private fun onReplayChanged() {
+        if (trips.replaying && !roadMode) toggleRoad()
         lastBearing = null
-        b.overlay.visibility = View.GONE // "Fora do Wi-Fi da câmera" não interessa na reprodução
-        tripTrack = tr
-        tripStartAt = SystemClock.elapsedRealtime()
-        handler.removeCallbacks(tripTick)
-        handler.post(tripTick)
-        toast("Reproduzindo ${f.name.removePrefix("viagem_").removeSuffix(".csv")}")
-    }
-
-    private fun stopReplay() {
-        if (!replaying) return
-        replaying = false
-        tripTrack = null
-        handler.removeCallbacks(tripTick)
-        // volta a mostrar o estado da câmera se não está ao vivo
-        if (b.livePill.visibility != View.VISIBLE && !(roadMode && !phone)) b.overlay.visibility = View.VISIBLE
-    }
-
-    private fun showTrips() {
-        if (replaying) {
-            AlertDialog.Builder(this).setTitle("Reproduzindo uma viagem")
-                .setPositiveButton("Parar") { _, _ -> stopReplay() }
-                .setNegativeButton("Fechar", null).show()
-            return
-        }
-        val files = TripLog.list(tripsDir)
-        if (files.isEmpty()) { toast("Nenhuma viagem gravada: abra a Estrada com o GPS ligado"); return }
-        val names = files.map { f ->
-            val date = f.nameWithoutExtension.removePrefix("viagem_")
-            val sum = runCatching { TripLog.summary(TripLog.parse(f.readText())) }.getOrNull()
-            if (sum == null) date else "$date • ${TripLog.summaryText(sum)}"
-        }.toTypedArray<CharSequence>()
-        AlertDialog.Builder(this).setTitle("Reproduzir viagem")
-            .setItems(names) { _, i -> startReplay(files[i]) }
-            .setNegativeButton("Cancelar", null).show()
+        roadMap.route.forget()
+        b.roadView.speedKmh = null
+        syncGps()
+        // "Fora do Wi-Fi da câmera" não interessa na reprodução; no fim volta, se não está ao vivo
+        val live = b.livePill.visibility == View.VISIBLE
+        b.overlay.visibility = if (trips.replaying || live || (roadMode && !phone)) View.GONE else View.VISIBLE
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_LOCATION && (roadMode || adasOn) && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
-            startSpeed()
-        }
+        if (requestCode == REQ_LOCATION && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) syncGps()
         if (requestCode == REQ_CAMERA && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) startPlayback()
         if (requestCode == REQ_BT) {
             if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) showObdDialog()
@@ -1944,7 +1897,7 @@ class MainActivity : AppCompatActivity() {
         if (d.speed != null) {
             obdSpeedAt = SystemClock.elapsedRealtime()
             egoKmh = d.speed.toFloat(); egoAt = obdSpeedAt
-            if (roadMode) b.roadView.speedKmh = d.speed.toFloat()
+            if (roadMode && !trips.replaying) b.roadView.speedKmh = d.speed.toFloat()
         }
         // Setas e faróis (Ford Ka). A 0x3B3 chega ~2x/s e manda no liga/desliga; a 0x3C3 (a cada ~3 s)
         // só diz se é farol baixo ou alto. Mensagem velha (escuta perdida, ignição desligada) = apagado.
@@ -2478,7 +2431,7 @@ class MainActivity : AppCompatActivity() {
         when (id) {
             "cameras" -> pickCamera()
             "estrada" -> if (!roadMode) toggleRoad()
-            "viagens" -> showTrips()
+            "viagens" -> trips.show()
             "mapas" -> showOfflineMaps()
             "obd" -> showObdDialog()
             "diagnostico" -> runDiagnostics()
