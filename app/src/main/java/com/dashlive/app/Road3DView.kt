@@ -489,6 +489,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
     private val mapLights = ArrayList<Int>()
     private var yellowMi: MaterialInstance? = null
     private var bumpMi: MaterialInstance? = null
+    private var signalMi: MaterialInstance? = null
     private var buildingMi: MaterialInstance? = null
     private val tmp = FloatArray(3)
     // pose do carro no referencial da malha (para levar pontos da malha para a tela)
@@ -695,6 +696,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         }
         if (yellowMi == null) yellowMi = material(0.9f, 0.62f, 0.08f, unlit = true)
         if (bumpMi == null) bumpMi = material(1f, 1f, 1f, unlit = false, rough = 0.8f)
+        if (signalMi == null) signalMi = material(1f, 1f, 1f, unlit = true)
         c.at(0f, tmp)
         frameOx = tmp[0]; frameOy = tmp[1]; frameB = tmp[2]
 
@@ -863,7 +865,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         if (bumps.pos.isNotEmpty()) renderable(e, bumps, bumpMi!!, group = mapGroup, parent = roadRoot)
         if (poles.pos.isNotEmpty()) renderable(e, poles, poleMi!!, group = mapGroup, parent = roadRoot)
         if (heads.pos.isNotEmpty()) renderable(e, heads, lampHeadMi!!, group = mapGroup, parent = roadRoot)
-        if (signalLights.pos.isNotEmpty()) renderable(e, signalLights, material(1f, 1f, 1f, unlit = true), group = mapGroup, parent = roadRoot)
+        if (signalLights.pos.isNotEmpty()) renderable(e, signalLights, signalMi!!, group = mapGroup, parent = roadRoot)
 
         // prédios do OSM perto do carro: paredes com a cor do prédio, telhado escuro
         if (buildingMi == null) buildingMi = material(1f, 1f, 1f, unlit = false, rough = 0.85f)
