@@ -3,7 +3,6 @@ package com.dashlive.app
 import android.app.Activity
 import android.os.Handler
 import android.os.SystemClock
-import androidx.appcompat.app.AlertDialog
 import java.io.File
 
 /**
@@ -26,6 +25,16 @@ internal class Trips(
     private var player: TripPlayer? = null
 
     val replaying: Boolean get() = player != null
+
+    /** As gravadas, da mais nova para a mais antiga. */
+    fun files(): List<File> = TripLog.list(dir)
+    /** A que está sendo gravada agora. */
+    val current: File? get() = keeper.current
+
+    fun delete(files: List<File>) {
+        if (keeper.current in files) keeper.stop() // o próximo ponto começa outra
+        for (f in files) f.delete()
+    }
 
     /** Estrada aberta = gravando (os pontos chegam por [record]). */
     var recording = false
@@ -52,12 +61,12 @@ internal class Trips(
 
     fun start(f: File) {
         val pl = runCatching { TripPlayer(TripLog.parse(f.readText())) }.getOrNull()
-        if (pl == null || pl.durationMs <= 0L) { toast("Viagem sem pontos: ${f.name}"); return }
+        if (pl == null || pl.durationMs <= 0L) { toast("Viagem sem pontos: ${TripLog.label(f)}"); return }
         keeper.stop() // a reprodução não é uma viagem nova
         player = pl
         onChanged()
         onStart()
-        toast("Reproduzindo ${title(f)}")
+        toast("Reproduzindo a viagem de ${TripLog.label(f)}")
     }
 
     fun stop() {
@@ -82,25 +91,4 @@ internal class Trips(
     }
 
     fun close() = keeper.stop()
-
-    private fun title(f: File) = f.name.removePrefix("viagem_").removeSuffix(".csv")
-
-    /** Lista das viagens gravadas; durante uma reprodução, oferece parar. */
-    fun show() {
-        if (replaying) {
-            AlertDialog.Builder(a).setTitle("Reproduzindo uma viagem")
-                .setPositiveButton("Parar") { _, _ -> stop() }
-                .setNegativeButton("Fechar", null).show()
-            return
-        }
-        val files = TripLog.list(dir)
-        if (files.isEmpty()) { toast("Nenhuma viagem gravada: abra a Estrada com o GPS ligado"); return }
-        val names = files.map { f ->
-            val sum = runCatching { TripLog.summary(TripLog.parse(f.readText())) }.getOrNull()
-            if (sum == null) title(f) else "${title(f)} • ${TripLog.summaryText(sum)}"
-        }.toTypedArray<CharSequence>()
-        AlertDialog.Builder(a).setTitle("Reproduzir viagem")
-            .setItems(names) { _, i -> start(files[i]) }
-            .setNegativeButton("Cancelar", null).show()
-    }
 }

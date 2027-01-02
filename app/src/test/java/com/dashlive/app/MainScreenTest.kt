@@ -66,7 +66,7 @@ class MainScreenTest {
         val d = s.dialog
         assertNotNull("o diálogo dos Ajustes não abriu", d)
         val all = texts(d!!.window!!.decorView)
-        for (t in listOf("ASSISTÊNCIA AO MOTORISTA", "CÂMERA DE RÉ", "MAPA DA ESTRADA", "OUTROS")) {
+        for (t in listOf("ASSISTÊNCIA AO MOTORISTA", "CÂMERA DE RÉ", "MAPA E VIAGENS", "OUTROS")) {
             assertTrue("faltou a seção $t em $all", t in all)
         }
         (d as androidx.appcompat.app.AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()

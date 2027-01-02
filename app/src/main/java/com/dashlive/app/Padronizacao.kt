@@ -113,7 +113,7 @@ object SettingsSearch {
         Entry("cameras", "Câmeras (frontal/traseira)", "lente frontal traseira alternar celular"),
         Entry("wifi", "Wi-Fi da câmera", "senha rede conectar entrar sozinho automatico 70mai"),
         Entry("estrada", "Estrada", "3d cena tesla ao redor do carro deteccao veiculos mapa rua abrir inicio"),
-        Entry("viagens", "Viagens gravadas", "replay reproduzir historico csv"),
+        Entry("viagens", "Viagens gravadas", "replay reproduzir historico csv gpx exportar compartilhar apagar distancia"),
         Entry("adas", "Assistência ao motorista (FCW/LDW)", "colisao faixa aviso bipe sensibilidade volume som frear salvar video"),
         Entry("avisos", "Avisos na Estrada: bipes e voz", "radar limite velocidade curva lombada voz falar bipe som volume silencio carro da frente andou semaforo motor quente temperatura bateria tanque combustivel"),
         Entry("re", "Câmera de ré pela seta", "re seta obd tempo"),

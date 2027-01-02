@@ -134,11 +134,11 @@ internal class MainScreen(
     /** Guarda a imagem da tela em `app/build/telas/<name>.png`, para conferir com os olhos. */
     fun save(name: String): Bitmap = draw().also { store(it, name) }
 
-    /** Guarda o diálogo aberto, com tudo o que só se vê rolando. */
+    /** Guarda o diálogo aberto; se ele rola, com tudo o que só se vê rolando. */
     fun saveDialog(name: String) {
-        fun scroll(v: View): View? = if (v is ScrollView) v.getChildAt(0) else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { scroll(g.getChildAt(it)) } }
         val decor = dialog!!.window!!.decorView
-        val bmp = draw(scroll(decor) ?: decor)
+        val long = all(decor).filterIsInstance<ScrollView>().mapNotNull { it.getChildAt(0) }.maxByOrNull { it.height }?.takeIf { it.height > decor.height }
+        val bmp = draw(long ?: decor)
         store(Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888).also { Canvas(it).apply { drawColor(Color.rgb(0x1C, 0x1C, 0x1E)); drawBitmap(bmp, 0f, 0f, null) } }, name)
     }
 

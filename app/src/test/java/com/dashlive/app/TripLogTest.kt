@@ -5,6 +5,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.Locale
+import java.util.TimeZone
+import javax.xml.parsers.DocumentBuilderFactory
 
 class TripLogTest {
 
@@ -72,7 +75,7 @@ class TripLogTest {
     }
 
     @Test fun summaryTextIsReadable() {
-        val s = TripLog.Summary(distanceM = 12_400.0, movingMs = 600_000L, stoppedMs = 180_000L, avgKmh = 45.2f, maxKmh = 80f)
+        val s = TripLog.Summary(distanceM = 12_400.0, movingMs = 600_000L, stoppedMs = 180_000L, avgKmh = 45.2f, maxKmh = 80f, totalMs = 1_000_000)
         assertEquals("12,4 km • média 45 km/h • parado 3 min", TripLog.summaryText(s))
     }
 
@@ -167,5 +170,66 @@ class TripLogTest {
         k.add(0L, 0L, -30.0, -20.0, 10f, 0f)
         assertNull(k.current)
         f.delete()
+    }
+
+    // ---------------------------------------------------------------- na tela e em GPX
+
+    /** Um grau de latitude na conta de distância do app (Terra redonda, raio de 6.371 km). */
+    private val DEGREE_M = Math.toRadians(1.0) * 6_371_000
+
+    @Test fun nomeDaViagemNaTela() {
+        assertEquals("02/01/2027 08:15", TripLog.label(File("viagem_20270102_081530.csv")))
+        assertEquals("viagem_de_teste", TripLog.label(File("viagem_de_teste.csv")))
+    }
+
+    /** 10 min andando a 60 km/h, 5 parado no semáforo, 10 a 90 (e mais 30 s, para a conta não cair no arredondamento). */
+    private val busy = buildList {
+        var t = 0L; var y = 0.0
+        fun go(seconds: Int, kmh: Float) = repeat(seconds) { t += 1000; y += kmh / 3.6; add(TripPoint(t, -30.0 + y / DEGREE_M, -20.0, kmh, 0f)) }
+        go(600, 60f); go(300, 0f); go(630, 90f)
+    }
+
+    @Test fun numerosDaViagem() {
+        assertEquals(
+            listOf("25,7 km em 25 min", "Parado: 5 min", "Velocidade média: 61 km/h (75 sem as paradas)", "Velocidade máxima: 90 km/h"),
+            TripLog.details(TripLog.summary(busy)),
+        )
+        // sem parada não há o que separar; passando de uma hora, em horas
+        val long = (0..4000).map { TripPoint(it * 1000L, -30.0 + it * 20 / DEGREE_M, -20.0, 72f, 0f) }
+        assertEquals(listOf("80,0 km em 1 h 07 min", "Velocidade média: 72 km/h", "Velocidade máxima: 72 km/h"), TripLog.details(TripLog.summary(long)))
+    }
+
+    @Test fun gpxTemHoraCertaVelocidadeETrechos() {
+        val zone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Sao_Paulo")) // 3 h atrás do UTC
+            val pts = listOf(
+                TripPoint(0, -23.5614, -46.6559, null, null), TripPoint(1000, -23.5615, -46.6560, 36f, 90f),
+                TripPoint(61_000, -23.5650, -46.6600, 54f, 90f), TripPoint(62_000, -23.5651, -46.6601, 54f, 90f),
+            )
+            val xml = StringBuilder().also { TripLog.writeGpx(pts, File("viagem_20270102_223000.csv"), it) }.toString()
+            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+            fun all(tag: String) = doc.getElementsByTagName(tag).let { l -> (0 until l.length).map { l.item(it) } }
+            assertEquals("DashLive 02/01/2027 22:30", all("name").single().textContent)
+            assertEquals(listOf(2, 2), all("trkseg").map { seg -> (0 until seg.childNodes.length).count { seg.childNodes.item(it).nodeName == "trkpt" } })
+            assertEquals(listOf("2027-01-03T01:30:00Z", "2027-01-03T01:30:01Z", "2027-01-03T01:31:01Z", "2027-01-03T01:31:02Z"), all("time").map { it.textContent })
+            assertEquals("-23.561400", all("trkpt")[0].attributes.getNamedItem("lat").nodeValue)
+            assertEquals(listOf("10.0", "15.0", "15.0"), all("tp:speed").map { it.textContent })
+            System.getProperty("dashlive.telas")?.let { File(it).mkdirs(); File(it, "viagem.gpx").writeText(xml) }
+        } finally {
+            TimeZone.setDefault(zone)
+        }
+    }
+
+    /** O Android do aparelho pode usar outros algarismos ou vírgula: o arquivo tem de sair igual. */
+    @Test fun gpxNaoDependeDoIdiomaDoAparelho() {
+        val now = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"))
+            val xml = StringBuilder().also { TripLog.writeGpx(busy.take(2), File("viagem_20270102_081530.csv"), it) }.toString()
+            assertTrue(xml, xml.all { it.code < 128 })
+        } finally {
+            Locale.setDefault(now)
+        }
     }
 }

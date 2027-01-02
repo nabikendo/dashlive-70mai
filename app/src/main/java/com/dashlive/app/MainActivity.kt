@@ -62,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var road: RoadScreen
     internal lateinit var car: CarPanel
     internal lateinit var floating: FloatingWindow
+    internal lateinit var trips: TripsDialog
 
     /** O app está na frente (entre onStart e onStop). */
     private var visible = false
@@ -84,6 +85,7 @@ class MainActivity : AppCompatActivity() {
             this, b, prefs, handler, config, source, video, lens, cm, ::toast,
             onChanged = ::onRoadChanged, onDay = ::applyBrightness, onBrake = { captures.onBrake() }, noInternet = ::noInternet,
         )
+        trips = TripsDialog(this, road.trips, accent = { look.accent }, share = info::shareFile, toast = ::toast)
         car = CarPanel(
             this, b, prefs, handler, ::toast,
             // carro ligado (o OBD conectou): abre a Estrada sozinha, se a opção estiver ligada
@@ -145,7 +147,7 @@ class MainActivity : AppCompatActivity() {
     private fun setUpButtons() {
         b.btnRoad.setOnClickListener { road.toggle() }
         // segurar o botão Estrada: reproduz uma viagem gravada (ou para a reprodução)
-        b.btnRoad.setOnLongClickListener { road.trips.show(); true }
+        b.btnRoad.setOnLongClickListener { trips.show(); true }
         b.btnChannel.setOnClickListener { cameras.show() }
         b.btnPhoto.setOnClickListener { captures.photo() }
         b.btnClip.setOnClickListener { captures.clip() }

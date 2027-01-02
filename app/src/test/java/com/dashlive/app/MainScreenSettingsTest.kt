@@ -16,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 
 /** Os Ajustes de verdade: cada escolha guarda a sua chave, e só ao tocar em "Salvar". */
 @RunWith(RobolectricTestRunner::class)
@@ -100,8 +101,9 @@ class MainScreenSettingsTest {
             "Permissões explicadas" to "Permissões explicadas", "Privacidade" to StandardTexts.PRIVACY_TITLE,
             "Agradecimentos" to StandardTexts.CREDITS_TITLE, "Rever a introdução" to StandardTexts.ONBOARDING[0].first,
             "Enviar feedback" to "Enviar feedback", "Mapas offline" to "Mapas offline", "Android Auto" to "Android Auto no tablet",
-            "Wi-Fi da câmera" to "Wi-Fi da câmera",
+            "Wi-Fi da câmera" to "Wi-Fi da câmera", "Viagens gravadas" to "1 viagem",
         )
+        File(RuntimeEnvironment.getApplication().getExternalFilesDir(null), "viagens/viagem_20270102_081500.csv").apply { parentFile!!.mkdirs(); writeText("sem pontos") }
         val s = MainScreen()
         for ((button, title) in titles) {
             s.open()
