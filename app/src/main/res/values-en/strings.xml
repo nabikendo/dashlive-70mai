@@ -12,6 +12,7 @@
     <string name="std_night_dim">Lower brightness on Road at night</string>
     <string name="std_start_road">Open on Road (scene around the car)</string>
     <string name="std_auto_road">Open Road when OBD2 connects</string>
+    <string name="std_float_on_leave">Keep the camera in a floating window when leaving the app</string>
     <string name="std_auto_update">Check for updates on launch (with internet)</string>
     <string name="std_section_security">Security</string>
     <string name="std_biometric">Ask for biometrics (or device PIN) on launch</string>

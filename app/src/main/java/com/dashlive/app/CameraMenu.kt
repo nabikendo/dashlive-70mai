@@ -16,6 +16,8 @@ internal class CameraMenu(
     private val onChanged: () -> Unit,
     /** As duas lentes passaram a se revezar. */
     private val onAlternating: () -> Unit,
+    /** Abre a janela flutuante; null = este aparelho não tem. */
+    private val onFloat: () -> (() -> Unit)?,
 ) {
     fun lensName() = when {
         lens.alternating -> "Alternando frontal e traseira (a cada ${lens.altSeconds} s)"
@@ -48,7 +50,7 @@ internal class CameraMenu(
             lens.chosenRear -> 1
             else -> 0
         }
-        pick("Câmera", items.map { it.first }, now, "Fechar") { items[it].second() }
+        pick("Câmera", items.map { it.first }, now, "Fechar", extra = onFloat()?.let { "Janela flutuante" to it }) { items[it].second() }
     }
 
     private fun choose(rear: Boolean) {
@@ -89,11 +91,12 @@ internal class CameraMenu(
         prefs.edit().putBoolean("phoneCamTest", on).apply()
     }
 
-    private fun pick(title: String, names: List<String>, now: Int, cancel: String, act: (Int) -> Unit) {
+    private fun pick(title: String, names: List<String>, now: Int, cancel: String, extra: Pair<String, () -> Unit>? = null, act: (Int) -> Unit) {
         AlertDialog.Builder(a)
             .setTitle(title)
             .setSingleChoiceItems(names.toTypedArray(), now) { d, i -> d.dismiss(); act(i) }
             .setNegativeButton(cancel, null)
+            .apply { extra?.let { (name, run) -> setNeutralButton(name) { _, _ -> run() } } }
             .show()
     }
 }

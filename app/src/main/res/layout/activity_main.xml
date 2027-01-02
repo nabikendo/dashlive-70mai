@@ -515,6 +515,23 @@
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/btnFloat"
+                        style="@style/SideAction"
+                        android:layout_marginStart="10dp"
+                        android:contentDescription="Janela flutuante, por cima de outros apps">
+
+                        <ImageView
+                            style="@style/DockIcon"
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:src="@drawable/ic_float" />
+
+                        <TextView
+                            style="@style/DockLabel"
+                            android:text="Janela" />
+                    </LinearLayout>
+
+                    <LinearLayout
                         android:id="@+id/btnDiag"
                         style="@style/SideAction"
                         android:layout_marginStart="10dp"

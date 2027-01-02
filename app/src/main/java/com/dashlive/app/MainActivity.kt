@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var captures: Captures
     internal lateinit var road: RoadScreen
     internal lateinit var car: CarPanel
+    internal lateinit var floating: FloatingWindow
 
     /** O app está na frente (entre onStart e onStop). */
     private var visible = false
@@ -78,6 +79,7 @@ class MainActivity : AppCompatActivity() {
         look.hideSystemBars(b.root)
         setUpCamera()
         captures = Captures(this, video, handler, ::toast)
+        floating = FloatingWindow(this, prefs, b.videoCard, size = { video.width to video.height }, toast = ::toast, onSave = captures::clip)
         road = RoadScreen(
             this, b, prefs, handler, config, source, video, lens, cm, ::toast,
             onChanged = ::onRoadChanged, onDay = ::applyBrightness, onBrake = { captures.onBrake() }, noInternet = ::noInternet,
@@ -128,6 +130,7 @@ class MainActivity : AppCompatActivity() {
                 video.start() // a transmissão começa na lente escolhida; depois a alternância segue
                 if (config.anyOn) toast("Os avisos de colisão e de faixa só funcionam enquanto a frontal está na tela.")
             },
+            onFloat = { if (floating.supported) floating::open else null },
         )
         video = LiveVideo(
             this, b, prefs, handler, source, lens, SecondVideo(this, b, handler, source),
@@ -135,7 +138,7 @@ class MainActivity : AppCompatActivity() {
             name = cameras::name,
             // sem Wi-Fi nenhum o vídeo tenta assim mesmo (há aparelhos que não avisam): o que ajuda é entrar no dela
             onState = { state, title, sub -> showState(state, title, if (state == State.ERROR && offCamera) wifiHint() else sub) },
-            onSize = { w, h -> b.roadView.setVideoSize(w, h); b.adasOverlay.setVideoSize(w, h) },
+            onSize = { w, h -> b.roadView.setVideoSize(w, h); b.adasOverlay.setVideoSize(w, h); floating.update() },
         )
     }
 
@@ -153,6 +156,8 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, exitFullscreenOnBack)
         b.btnSettings.setOnClickListener { settings.show() }
         b.btnAuto.setOnClickListener { openAndroidAuto() }
+        b.btnFloat.visibility = if (floating.supported) View.VISIBLE else View.GONE
+        b.btnFloat.setOnClickListener { floating.open() }
         b.btnDiag.setOnClickListener { runDiagnostics() }
     }
 
@@ -176,6 +181,14 @@ class MainActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
         applyCompactLayout()
         look.applyRefreshRate()
+    }
+
+    /** Virou janela flutuante, ou voltou dela (fechada no X, o [onStop] vem em seguida). */
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        floating.onChanged(isInPictureInPictureMode)
+        applyCompactLayout()
+        applyBrightness()
     }
 
     override fun onStart() {
@@ -209,6 +222,7 @@ class MainActivity : AppCompatActivity() {
         road.close()
         lens.close()
         captures.close()
+        floating.close()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -331,7 +345,11 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- estado na tela
 
+    private var state = State.CONNECTING
+
     private fun showState(state: State, title: String, subtitle: String) {
+        this.state = state
+        floating.live = state == State.LIVE
         b.title.text = title
         b.subtitle.text = subtitle
         b.dot.setBackgroundResource(
@@ -341,19 +359,20 @@ class MainActivity : AppCompatActivity() {
                 State.ERROR -> R.drawable.bg_live_dot
             }
         )
-        b.overlay.text = "$title\n$subtitle"
-        b.livePill.visibility = if (state == State.LIVE) View.VISIBLE else View.GONE
         if (state == State.LIVE) cameraState.start() else { cameraState.stop(); road.onNoVideo() }
         showOverlay()
     }
 
     /**
-     * O estado por cima do vídeo. Ao vivo não precisa; na Estrada do tablet já está no cartão; e numa viagem
-     * gravada a câmera não interessa.
+     * O estado por cima do vídeo. Ao vivo não precisa (há o selo "AO VIVO"); na Estrada do tablet já está no cartão;
+     * e numa viagem gravada a câmera não interessa. Na janela flutuante só o título: ali o toque é do Android.
      */
     private fun showOverlay() {
-        val live = b.livePill.visibility == View.VISIBLE
-        b.overlay.visibility = if (live || road.trips.replaying || (road.open && !phone)) View.GONE else View.VISIBLE
+        val live = state == State.LIVE
+        val small = isInPictureInPictureMode
+        b.overlay.text = if (small) b.title.text else "${b.title.text}\n${b.subtitle.text}"
+        b.livePill.visibility = if (live && !small) View.VISIBLE else View.GONE
+        b.overlay.visibility = if (live || !small && (road.trips.replaying || (road.open && !phone))) View.GONE else View.VISIBLE
     }
 
     private fun refreshInfo() {
@@ -385,7 +404,7 @@ class MainActivity : AppCompatActivity() {
         showOverlay()
     }
 
-    private fun applyBrightness() = look.applyBrightness(nightRoad = road.open && !road.day)
+    private fun applyBrightness() = look.applyBrightness(nightRoad = road.open && !road.day, floating = isInPictureInPictureMode)
 
     internal fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
@@ -400,8 +419,6 @@ class MainActivity : AppCompatActivity() {
     private fun setFullscreen(on: Boolean) {
         fullscreen = on
         exitFullscreenOnBack.isEnabled = on
-        b.dock.visibility = if (on) View.GONE else View.VISIBLE
-        b.btnExitFs.visibility = if (on) View.VISIBLE else View.GONE
         applyCompactLayout()
     }
 
@@ -424,9 +441,14 @@ class MainActivity : AppCompatActivity() {
     private fun applyCompactLayout() {
         phone = resources.configuration.smallestScreenWidthDp < 600 || (BuildConfig.DEBUG && intent.getBooleanExtra("phoneUi", false))
         val d = resources.displayMetrics.density
+        // janela flutuante: só a imagem e os avisos
+        val small = isInPictureInPictureMode
+        road.floating = small
+        b.dock.visibility = if (fullscreen || small) View.GONE else View.VISIBLE
+        b.btnExitFs.visibility = if (fullscreen && !small) View.VISIBLE else View.GONE
         // cartões flutuantes só no tablet; no celular a cena/vídeo manda na tela
-        b.sidePanel.visibility = if (phone || fullscreen) View.GONE else View.VISIBLE
-        b.mainLabel.visibility = if (phone || fullscreen) View.GONE else View.VISIBLE
+        b.sidePanel.visibility = if (phone || fullscreen || small) View.GONE else View.VISIBLE
+        b.mainLabel.visibility = if (phone || fullscreen || small) View.GONE else View.VISIBLE
         // o painel da Estrada fica acima da barra de baixo ou, em tela cheia, do botão de sair
         b.roadView.toggleLift = (if (fullscreen) 72f else if (phone) 92f else 112f) * d
         b.roadView.showClock = fullscreen
@@ -445,6 +467,7 @@ class MainActivity : AppCompatActivity() {
         (b.dock.layoutParams as FrameLayout.LayoutParams).bottomMargin = ((if (phone) 8 else 16) * d).toInt()
         b.dock.requestLayout()
         styleOverlay()
+        showOverlay()
     }
 
     /**
@@ -472,7 +495,8 @@ class MainActivity : AppCompatActivity() {
     private fun styleOverlay() {
         val d = resources.displayMetrics.density
         val lp = b.overlay.layoutParams as FrameLayout.LayoutParams
-        if (road.open) {
+        val small = isInPictureInPictureMode
+        if (road.open && !small) {
             lp.gravity = Gravity.TOP or Gravity.START
             lp.setMargins((16 * d).toInt(), (14 * d).toInt(), 0, 0)
             b.overlay.maxWidth = (290 * d).toInt()
@@ -486,10 +510,11 @@ class MainActivity : AppCompatActivity() {
             lp.setMargins(0, 0, 0, 0)
             b.overlay.maxWidth = (420 * d).toInt()
             b.overlay.ellipsize = null
-            b.overlay.textSize = 18f
+            b.overlay.textSize = if (small) 12f else 18f
             b.overlay.maxLines = Int.MAX_VALUE
             b.overlay.background = null
-            b.overlay.setPadding(0, 0, 0, 0)
+            val pad = if (small) (8 * d).toInt() else 0
+            b.overlay.setPadding(pad, 0, pad, 0)
         }
         b.overlay.layoutParams = lp
     }
@@ -510,6 +535,7 @@ class MainActivity : AppCompatActivity() {
 
     /** A aparência mudou (também num backup importado). */
     internal fun onLookChanged() {
+        floating.update()
         look.applyPrivacy()
         look.applyGlass(listOf(b.statusCard, b.infoCard, b.carCard, b.updateCard))
         look.applyRefreshRate()

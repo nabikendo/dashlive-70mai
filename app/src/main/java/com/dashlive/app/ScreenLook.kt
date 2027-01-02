@@ -63,10 +63,12 @@ internal class ScreenLook(private val a: AppCompatActivity, private val prefs: S
 
     /**
      * Brilho: com a Estrada aberta à noite ([nightRoad]) a tela baixa, para não ofuscar (ligado por padrão);
-     * na economia há um teto de 60%. Fora disso, vale o brilho do sistema.
+     * na economia há um teto de 60%. Fora disso, vale o brilho do sistema; numa janela flutuante ([floating])
+     * também, porque o brilho pedido valeria para a tela toda, com o outro app.
      */
-    fun applyBrightness(nightRoad: Boolean) {
+    fun applyBrightness(nightRoad: Boolean, floating: Boolean) {
         val target = when {
+            floating -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             nightRoad && prefs.getBoolean("nightDim", true) -> 0.2f
             economy -> 0.6f
             else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE

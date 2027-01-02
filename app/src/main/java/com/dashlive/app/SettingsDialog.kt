@@ -165,6 +165,10 @@ internal class SettingsDialog(private val a: MainActivity) {
         f.note("Vidro nos cartões flutuantes sobre a cena/vídeo. No modo economia ele desliga sozinho e os cartões voltam ao grafite.")
         boxes += pref(R.string.std_start_road, "startRoad", true)
         f.note("Desligado, o app abre no vídeo grande e a Estrada fica no botão da barra de baixo.")
+        if (Build.VERSION.SDK_INT >= 31 && a.floating.supported) {
+            boxes += pref(R.string.std_float_on_leave, FloatingWindow.ON_LEAVE, false)
+            f.note("A câmera fica pequena por cima do Waze, do Maps ou de outro app. Também abre pelo botão Câmeras.")
+        }
         boxes += pref(R.string.std_screen_privacy, "screenPrivacy", false)
         boxes += pref(R.string.std_vibrate, "vibrateButtons", true)
         boxes += pref(R.string.std_night_dim, "nightDim", true)
@@ -260,6 +264,7 @@ internal class SettingsDialog(private val a: MainActivity) {
         when (id) {
             "cameras" -> a.cameras.show()
             "wifi" -> a.showCameraWifi()
+            "janela" -> a.floating.open()
             "estrada" -> a.road.show()
             "viagens" -> a.road.trips.show()
             "mapas" -> a.road.showOfflineMaps()

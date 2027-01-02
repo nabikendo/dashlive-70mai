@@ -12,6 +12,7 @@
     <string name="std_night_dim">Baixar o brilho na Estrada à noite</string>
     <string name="std_start_road">Abrir na Estrada (cena ao redor do carro)</string>
     <string name="std_auto_road">Abrir a Estrada ao conectar o OBD2</string>
+    <string name="std_float_on_leave">Ao sair do app, deixar a câmera numa janela flutuante</string>
     <string name="std_auto_update">Verificar atualização ao abrir (com internet)</string>
     <string name="std_section_security">Segurança</string>
     <string name="std_biometric">Pedir biometria (ou a senha do aparelho) ao abrir</string>

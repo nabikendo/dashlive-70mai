@@ -97,8 +97,6 @@ internal class RoadScreen(
         open = !open
         trips.recording = open
         if (!open) trips.stop()
-        b.roadView.visibility = if (open) View.VISIBLE else View.GONE
-        b.adasOverlay.visibility = if (open) View.VISIBLE else View.GONE
         if (open) vision.dumpNext = BuildConfig.DEBUG
         refresh()
         onChanged()
@@ -186,11 +184,23 @@ internal class RoadScreen(
     /** O 3D (Filament) abriu neste aparelho; se falhar, fica a cena desenhada. */
     private var scene3dOk = true
 
+    /** O app está numa janela flutuante: só cabem o vídeo e os avisos. O laço e os sons são os mesmos. */
+    var floating = false
+        set(on) {
+            if (field == on) return
+            field = on
+            b.adasOverlay.small = on
+            showScene()
+        }
+
     private fun showScene() {
+        val scene = open && !floating
         val overVideo = b.roadView.style == RoadView.Style.VIDEO
-        val on3d = scene3dOk && open && !overVideo
-        video.cover = open && overVideo
-        b.adasOverlay.overVideo = overVideo
+        val on3d = scene3dOk && scene && !overVideo
+        b.roadView.visibility = if (scene) View.VISIBLE else View.GONE
+        b.adasOverlay.visibility = if (open || floating) View.VISIBLE else View.GONE
+        video.cover = scene && overVideo
+        b.adasOverlay.overVideo = overVideo && !floating
         b.road3d.visibility = if (on3d) View.VISIBLE else View.GONE
         b.roadView.scene3d = on3d
         if (open) updateDay()

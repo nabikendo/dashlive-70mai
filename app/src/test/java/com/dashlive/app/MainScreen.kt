@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -40,6 +41,8 @@ internal class MainScreen(
     demo: Boolean = false,
     prefs: Map<String, Any> = emptyMap(),
     action: String = Intent.ACTION_MAIN,
+    /** O aparelho tem janela flutuante (o tablet e o celular do projeto têm). */
+    window: Boolean = true,
 ) {
     private val app = RuntimeEnvironment.getApplication()
     val controller: ActivityController<MainActivity>
@@ -50,6 +53,7 @@ internal class MainScreen(
     val notice: Notice? get() = overlay.notice
 
     init {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE, window)
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         app.getSharedPreferences("dashlive", Context.MODE_PRIVATE).edit().apply {
             putBoolean("onboardingSeen", true)

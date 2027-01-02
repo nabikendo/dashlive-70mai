@@ -52,7 +52,7 @@ object SettingsBackup {
         // padronização
         "refreshRate" to "i", "economyMode" to "b", "dynamicTheme" to "b", "liquidGlass" to "b",
         "screenPrivacy" to "b", "vibrateButtons" to "b", "biometricLock" to "b",
-        "autoUpdateCheck" to "b", "language" to "s",
+        "autoUpdateCheck" to "b", "language" to "s", "pipOnLeave" to "b",
     )
 
     /** Chaves que jamais entram no backup (documentado; a lista acima já as exclui). */
@@ -121,6 +121,7 @@ object SettingsSearch {
         Entry("obd", "Carro (OBD2)", "elm327 bluetooth velocidade rpm adaptador"),
         Entry("diagnostico", "Diagnóstico da câmera", "teste rtsp portas relatorio compartilhar"),
         Entry("atualizar", "Verificar atualização", "versao nova baixar instalar github"),
+        Entry("janela", "Janela flutuante (por cima do Waze ou Maps)", "pip picture flutuar pequena outro app sair"),
         Entry("tela", "Tela: 90/120 FPS, economia, tema, vidro", "fps hz taxa atualizacao brilho economia bateria tema dinamico cor vidro glass liquidglass"),
         Entry("privacidade-tela", "Privacidade na tela", "flag secure captura gravacao tela"),
         Entry("biometria", "Trava com biometria", "digital rosto senha bloqueio seguranca"),

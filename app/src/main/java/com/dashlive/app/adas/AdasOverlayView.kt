@@ -27,6 +27,7 @@ import kotlin.math.sin
  *    crítico = borda vermelha pulsando.
  *  - Saída de faixa: "sobre o vídeo" desenha as faixas achadas (verde; âmbar/vermelho do lado da saída); em
  *    qualquer estilo, brilho pulsando na borda do lado da saída.
+ *  - Janela flutuante ([small]): a mesma faixa, do tamanho que dá para ler ali.
  */
 class AdasOverlayView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : View(c, a) {
     internal var state = AdasState.NONE
@@ -38,6 +39,9 @@ class AdasOverlayView @JvmOverloads constructor(c: Context, a: AttributeSet? = n
     private var videoH = 360
     /** true = estilo "sobre o vídeo" (dá para desenhar caixas e faixas); false = cena 3D. */
     var overVideo = false
+        set(v) { field = v; invalidate() }
+    /** O app está numa janela flutuante: as letras seguem a altura dela. */
+    var small = false
         set(v) { field = v; invalidate() }
     /** Distância que a Estrada mostra para o objeto deste número: o aviso e a cena dizem a mesma coisa. */
     var distanceOf: (Int) -> Float? = { null }
@@ -90,8 +94,9 @@ class AdasOverlayView @JvmOverloads constructor(c: Context, a: AttributeSet? = n
             if (r.level == FcwLevel.CRITICAL) {
                 stroke.color = color
                 stroke.alpha = (90 + 140 * pulse).toInt()
-                stroke.strokeWidth = 10f * dp
-                canvas.drawRect(5f * dp, 5f * dp, w - 5f * dp, h - 5f * dp, stroke)
+                val e = (if (small) 3f else 5f) * dp
+                stroke.strokeWidth = 2 * e
+                canvas.drawRect(e, e, w - e, h - e, stroke)
                 stroke.alpha = 255
             }
         }
@@ -131,7 +136,7 @@ class AdasOverlayView @JvmOverloads constructor(c: Context, a: AttributeSet? = n
 
     /** Brilho pulsando na borda da tela do lado para onde o carro está saindo. */
     private fun drawEdgeGlow(canvas: Canvas, l: LdwResult, pulse: Float, w: Float, h: Float) {
-        val gw = 70f * dp
+        val gw = minOf(70f * dp, w / 6)
         val x0 = if (l.side < 0) 0f else w - gw
         fill.color = Color.WHITE
         fill.shader = LinearGradient(
@@ -184,12 +189,16 @@ class AdasOverlayView @JvmOverloads constructor(c: Context, a: AttributeSet? = n
         canvas: Canvas, icon: Int, title: String, detail: String?, background: Int, ink: Int, tint: Int?,
         big: Boolean = false, mirror: Boolean = false,
     ) {
-        val u = dp * (if (height < LOW_SCREEN * dp) 0.85f else 1f) // celular deitado: um pouco menor, para caber acima do painel
+        val u = when {
+            small -> height / 280f
+            height < LOW_SCREEN * dp -> 0.85f * dp // celular deitado: um pouco menor, para caber acima do painel
+            else -> dp
+        }
         titlePaint.textSize = (if (big) 46f else 34f) * u
         detailPaint.textSize = (if (big) 24f else 20f) * u
         val side = (if (big) 56f else 46f) * u
         val padX = 20f * u; val padY = 11f * u; val gap = 14f * u
-        val room = minOf(width - 32f * dp, MAX_W * dp) - 2 * padX - side - gap
+        val room = minOf(width - (if (small) 16f else 32f) * dp, MAX_W * dp) - 2 * padX - side - gap
         // não cabe (tela estreita): as letras diminuem um pouco em vez de cortar o texto
         for (p in listOf(titlePaint to title, detailPaint to detail.orEmpty())) {
             val need = p.first.measureText(p.second)
@@ -200,10 +209,11 @@ class AdasOverlayView @JvmOverloads constructor(c: Context, a: AttributeSet? = n
         val textH = (tf.descent - tf.ascent) + if (detail != null) df.descent - df.ascent else 0f
         val bw = 2 * padX + side + gap + textW
         val bh = maxOf(textH, side) + 2 * padY
-        val left = (width - bw) / 2f; val top = TOP * dp
+        val left = (width - bw) / 2f; val top = (if (small) 8f else TOP) * dp
         bannerRect.set(left, top, left + bw, top + bh)
         fill.color = background
-        canvas.drawRoundRect(bannerRect, 22f * dp, 22f * dp, fill)
+        val round = minOf(22f * dp, bh / 3)
+        canvas.drawRoundRect(bannerRect, round, round, fill)
 
         val d = icons.getOrPut(icon) { context.getDrawable(icon)!!.mutate() }
         if (tint != null) d.setTint(tint) else d.setTintList(null)
