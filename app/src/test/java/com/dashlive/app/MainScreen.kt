@@ -26,6 +26,7 @@ import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.Collections
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -65,8 +66,21 @@ internal class MainScreen(
                 is String -> putString(k, v)
             }
         }.commit()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> deaths += e } // o app põe o dele na frente e chama este
         controller = Robolectric.buildActivity(MainActivity::class.java, Intent(action).putExtra("roadDemo", demo)).setup()
         advance(300)
+        checkThreads()
+    }
+
+    private companion object {
+        /** Erros em segundo plano, que no aparelho fechariam o app. Ficam para o teste seguinte: a thread pode morrer depois do dela. */
+        val deaths = ConcurrentLinkedQueue<Throwable>()
+
+        fun checkThreads() {
+            val e = deaths.poll() ?: return
+            deaths.clear()
+            throw AssertionError("uma thread do app morreu com erro (talvez ainda a do teste anterior)", e)
+        }
     }
 
     /** Anda o relógio do app (sem esperar de verdade). */
@@ -89,7 +103,10 @@ internal class MainScreen(
     fun leave() { controller.pause().stop() }
     fun comeBack() { controller.start().resume() }
 
-    fun close() { controller.pause().stop().destroy() }
+    fun close() {
+        controller.pause().stop().destroy()
+        checkThreads()
+    }
 
     /** O serviço de localização da tela: cada contexto tem o seu aqui, e o app pede o GPS ao da Activity. */
     private val location get() = activity.getSystemService(Context.LOCATION_SERVICE) as LocationManager
