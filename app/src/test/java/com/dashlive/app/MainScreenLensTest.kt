@@ -1,7 +1,11 @@
 package com.dashlive.app
 
+import android.Manifest
 import android.content.Context
+import android.graphics.SurfaceTexture
+import android.view.TextureView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,7 +14,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
 
 /** Troca de lente na tela de verdade, com uma A200 de mentira respondendo por HTTP. */
 @RunWith(RobolectricTestRunner::class)
@@ -77,6 +83,25 @@ class MainScreenLensTest {
         s.advance(30_000)
         assertFalse(camera.rear)
         assertTrue("seguiu trocando com o app fechado: ${camera.lenses}", camera.lenses.size <= 1)
+        s.close()
+    }
+
+    /** A A200 ainda não respondeu e a pessoa troca para a câmera do celular: a resposta atrasada não abre o vídeo por cima. */
+    @Test fun respostaAtrasadaDaA200NaoAbreOVideoPorCimaDoCelular() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA)
+        val answer = CountDownLatch(1)
+        camera.hold = answer
+        val s = open()
+        s.activity.findViewById<TextureView>(R.id.textureView).setSurfaceTexture(SurfaceTexture(0))
+        s.tap(R.id.btnChannel)
+        val menu = (s.dialog as AlertDialog).listView
+        shadowOf(menu).performItemClick((0 until menu.count).first { "Celular" in menu.getItemAtPosition(it).toString() })
+        s.advance(200)
+        fun title() = s.text(R.id.title)
+        assertEquals("Câmera do celular", title())
+        answer.countDown()
+        val covered = s.until(1_500) { title() != "Câmera do celular" }
+        assertFalse("abriu o vídeo da A200 por cima: ${title()}", covered)
         s.close()
     }
 
