@@ -5,7 +5,7 @@ import java.text.Normalizer
 
 /**
  * Padronização (mesma rodada dos outros apps): lógica pura, testável no PC.
- * Sem Android aqui — a tela fica na MainActivity.
+ * Sem Android aqui — a tela fica em SettingsDialog, InfoDialogs e ScreenLook.
  */
 
 /** Taxa de atualização da tela: só modos que o aparelho reporta; economia limita a 60 Hz. */

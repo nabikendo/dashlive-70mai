@@ -21,9 +21,9 @@ import java.util.Collections
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** Tablet do projeto (Galaxy Tab S9 FE, deitado) e celular (Galaxy S24 FE, deitado). */
-internal const val TABLET = "w1280dp-h800dp-land-288dpi"
-internal const val PHONE = "w832dp-h384dp-land-450dpi"
+/** Tablet do projeto (Galaxy Tab S9 FE, deitado) e celular (Galaxy S24 FE, deitado), em português. */
+internal const val TABLET = "pt-rBR-w1280dp-h800dp-land-288dpi"
+internal const val PHONE = "pt-rBR-w832dp-h384dp-land-450dpi"
 
 /**
  * A tela principal de verdade rodando sem aparelho (Robolectric): abre a [MainActivity], anda o

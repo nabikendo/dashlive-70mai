@@ -23,7 +23,7 @@ import java.util.UUID
  *
  * O adaptador precisa estar pareado antes nas configurações de Bluetooth do Android.
  */
-@SuppressLint("MissingPermission") // a MainActivity só cria isto com BLUETOOTH_CONNECT concedida
+@SuppressLint("MissingPermission") // o CarPanel só cria isto com BLUETOOTH_CONNECT concedida
 class ObdManager(
     private val ctx: Context,
     private val address: String,

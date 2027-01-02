@@ -72,6 +72,7 @@ class MainScreenRoadTest {
         s.gps(lat(0.0), LON0, 60f, 0f)
         s.until { s.road.mapStatus.orEmpty().contains("Avenida A") }
         s.drive(0.0, 3, 60f)
+        s.advance(4_500) // a última velocidade ainda vale por 4 s
         beeps()
         s.advance(60_000) // túnel, garagem: nenhuma posição nova
         assertEquals(0, beeps())

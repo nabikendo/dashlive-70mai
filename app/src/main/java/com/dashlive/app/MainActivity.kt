@@ -20,31 +20,15 @@ import android.os.Looper
 import android.os.SystemClock
 import android.content.Intent
 import android.content.res.Configuration
-import android.net.Uri
 import android.view.Surface
-import android.view.WindowManager
 import android.view.TextureView
 import android.view.View
-import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
-import androidx.core.os.LocaleListCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -54,10 +38,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import com.dashlive.app.adas.AdasConfig
 import com.dashlive.app.adas.AdasState
-import com.dashlive.app.adas.Sensitivity
 import com.dashlive.app.databinding.ActivityMainBinding
-import com.wexpa.liquidglass.Glass
-import com.wexpa.liquidglass.glassBackground
 import java.io.File
 
 /**
@@ -71,8 +52,15 @@ class MainActivity : AppCompatActivity() {
     private enum class State { CONNECTING, LIVE, ERROR }
 
     private lateinit var b: ActivityMainBinding
+    // criados no onCreate (nunca em inicializador de campo: prefs/contexto ainda não existem)
+    internal lateinit var look: ScreenLook
+    internal lateinit var info: InfoDialogs
+    private lateinit var settings: SettingsDialog
+    private lateinit var updates: UpdateCard
+    /** Carro pelo OBD2. */
+    internal lateinit var car: CarPanel
     private var player: ExoPlayer? = null
-    private val prefs by lazy { getSharedPreferences("dashlive", Context.MODE_PRIVATE) }
+    internal val prefs by lazy { getSharedPreferences("dashlive", Context.MODE_PRIVATE) }
     private val cm by lazy { getSystemService(ConnectivityManager::class.java) }
     private val handler = Handler(Looper.getMainLooper())
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
@@ -108,12 +96,8 @@ class MainActivity : AppCompatActivity() {
     private var phoneRot = 0
     /** Contador para reduzir a detecção quando o aparelho esquenta. */
     private var thermalTick = 0
-    /** Trava biométrica já liberada nesta abertura do processo. */
-    private var biometricUnlocked = false
     /** Modo economia: detecta em metade dos quadros. */
     private var economyTick = 0
-    /** Cor de destaque do tema dinâmico (papel de parede, Android 12+); null = paleta do app. */
-    private var dynamicAccent: Int? = null
 
     // Câmera da direita (a outra do par frontal/traseira), sempre pelo player nativo
     private var rearPlayer: NativePlayer? = null
@@ -124,9 +108,9 @@ class MainActivity : AppCompatActivity() {
     // Simulação da estrada (detecção de objetos no vídeo da frente)
     private var roadMode = false
     // Criados no onCreate (nunca em inicializador de campo: prefs/contexto ainda não existem).
-    private lateinit var adasConfig: AdasConfig
+    internal lateinit var adasConfig: AdasConfig
     /** Detector, objetos acompanhados e avisos de colisão/faixa. */
-    private lateinit var vision: RoadVision
+    internal lateinit var vision: RoadVision
     private val adasOn: Boolean get() = ::adasConfig.isInitialized && adasConfig.anyOn
     /** Velocidade do seu carro para os avisos (OBD tem prioridade; GPS quando o OBD não está fresco). */
     @Volatile private var egoKmh: Float? = null
@@ -167,7 +151,7 @@ class MainActivity : AppCompatActivity() {
                 if (roadDemo && routeSim == null && SystemClock.uptimeMillis() % 3000 < 90) roadMap.route.carLatLon()?.let { roadMap.feed(it.first, it.second) }
                 // sem posição nova há 4 s (túnel, garagem): não mostra velocidade velha
                 // (na rota de teste a velocidade vem da rota, não do GPS)
-                if (gpsOn && !obdFresh && !fakeMap && !trips.replaying && SystemClock.elapsedRealtime() - lastFixAt > 4000) b.roadView.speedKmh = null
+                if (gpsOn && !car.fresh && !fakeMap && !trips.replaying && SystemClock.elapsedRealtime() - lastFixAt > 4000) b.roadView.speedKmh = null
             }
             if (roadDemo) {
                 val t = SystemClock.uptimeMillis() / 1000f
@@ -189,11 +173,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private var pendingRelease: Updater.Release? = null
-    private var downloadedApk: File? = null
-    private var downloading = false
-
-    private var ip: String
+    internal var ip: String
         get() = prefs.getString("ip", "")!!
         set(v) = prefs.edit().putString("ip", v).apply()
     /** Fonte de vídeo da tela grande e da direita (caminho RTSP na câmera). */
@@ -211,18 +191,10 @@ class MainActivity : AppCompatActivity() {
      */
     private val dual = false
 
-    /** Câmera de ré quando a seta liga (padrão: desligado). Ajustes → Câmera de ré. */
-    private var autoRearOn: Boolean
-        get() = prefs.getBoolean("autoRear", false)
-        set(v) = prefs.edit().putBoolean("autoRear", v).apply()
-    /** Segundos que a câmera de ré fica depois de apagar a seta (0, 3, 5 ou 10). */
-    private var autoRearHold: Int
-        get() = prefs.getInt("autoRearHold", 3)
-        set(v) = prefs.edit().putInt("autoRearHold", v).apply()
-    private var forceTcp: Boolean
+    internal var forceTcp: Boolean
         get() = prefs.getBoolean("tcp", false)
         set(v) = prefs.edit().putBoolean("tcp", v).apply()
-    private var customUrl: String
+    internal var customUrl: String
         get() = prefs.getString("custom", "")!!
         set(v) = prefs.edit().putString("custom", v).apply()
 
@@ -236,14 +208,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        installCrashLogger()
+        look = ScreenLook(this, prefs)
+        info = InfoDialogs(this, prefs, ::toast) { "Motor de vídeo: ${if (useNative) "nativo" else "ExoPlayer"}\nTela: ${look.offeredRates().joinToString("/") { "$it Hz" }}" }
+        settings = SettingsDialog(this)
+        info.installCrashLogger()
         useNative = prefs.getBoolean("native", true)
-        applyScreenPrivacy()
-        dynamicAccent = dynamicAccentColor()
+        look.applyPrivacy()
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
-        applyLiquidGlass()
-        hideSystemBars()
+        applyGlass()
+        look.hideSystemBars(b.root)
         phone = resources.configuration.smallestScreenWidthDp < 600 ||
             (BuildConfig.DEBUG && intent.getBooleanExtra("phoneUi", false))
         applyCompactLayout()
@@ -291,7 +265,7 @@ class MainActivity : AppCompatActivity() {
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
         }
         b.textureView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitVideo() }
-        b.btnSettings.setOnClickListener { showSettings() }
+        b.btnSettings.setOnClickListener { settings.show() }
         b.btnAuto.setOnClickListener { openAndroidAuto() }
         b.btnRoad.setOnClickListener { toggleRoad() }
         // segurar o botão Estrada: reproduz uma viagem gravada (ou para a reprodução)
@@ -342,32 +316,27 @@ class MainActivity : AppCompatActivity() {
             toast("A Estrada 3D não abriu neste aparelho ($msg). Usando a cena desenhada.")
         }
         b.btnDiag.setOnClickListener { runDiagnostics() }
-        b.btnUpdate.setOnClickListener {
-            // celular: não há o cartão da direita; mostra a versão nova num diálogo
-            val rel = pendingRelease
-            if (phone && rel != null) {
-                AlertDialog.Builder(this).setTitle(b.updateTitle.text)
-                    .setMessage(rel.notes.ifBlank { "Melhorias e correções." })
-                    .setPositiveButton("Baixar e instalar") { _, _ -> toast("Baixando a atualização…"); onUpdateButton() }
-                    .setNegativeButton("Depois", null).show()
-            } else checkForUpdate(manual = true)
-        }
-        b.btnUpdateNow.setOnClickListener { onUpdateButton() }
-        if (BuildConfig.DEBUG) {
-            b.btnUpdate.visibility = View.GONE
-            b.updateGlass.visibility = View.GONE
-        }
-        b.carCard.setOnClickListener { showObdDialog() }
+        updates = UpdateCard(this, b, cm, phone = { phone }, toast = ::toast)
         adasConfig = AdasConfig(prefs)
         vision = RoadVision(this, adasConfig, onObjects = ::onObjects, onProblem = { if (roadMode) b.roadView.message = it })
         vision.adas.listener = { b.adasOverlay.show(it) }
         b.adasOverlay.distanceOf = b.roadView::distanceOf
-        if (obdAddr.isNotBlank()) showCarStatus(obdName, false)
+        car = CarPanel(
+            this, b, prefs, handler, ::toast,
+            // carro ligado (o OBD conectou): abre a Estrada sozinha, se a opção estiver ligada
+            onConnected = { if (prefs.getBoolean("autoRoad", true)) openRoad() },
+            onSpeed = { kmh ->
+                egoKmh = kmh; egoAt = SystemClock.elapsedRealtime()
+                if (roadMode && !trips.replaying) b.roadView.speedKmh = kmh
+            },
+            onLights = ::onCarLights,
+            onTurn = { on -> lens.onTurnSignal(on) },
+        )
         refreshInfo()
-        applyRefreshRate()
-        handler.post { showLastCrash() }
-        handler.post { maybeBiometricLock() }
-        handler.post { maybeOnboardingOrWhatsNew() }
+        look.applyRefreshRate()
+        handler.post { info.showLastCrash() }
+        handler.post { look.maybeLock() }
+        handler.post { info.onboardingOrNews() }
         // Layout novo: a cena ao redor do carro é a tela principal. Sem detecção
         // ela fica limpa (nada inventado); o vídeo grande está a um toque no
         // botão Estrada/Vídeo da barra de baixo.
@@ -392,7 +361,7 @@ class MainActivity : AppCompatActivity() {
             applyCompactLayout()
             fitVideo()
         }
-        applyRefreshRate()
+        look.applyRefreshRate()
     }
 
     override fun onDestroy() {
@@ -415,9 +384,9 @@ class MainActivity : AppCompatActivity() {
         syncGps()
         trips.onStart()
         updateRoad3d()
-        startObd()
+        car.start()
         bindToCameraWifi()
-        if (!BuildConfig.DEBUG && pendingRelease == null && prefs.getBoolean("autoUpdateCheck", true)) checkForUpdate(manual = false)
+        if (prefs.getBoolean("autoUpdateCheck", true)) updates.checkOnOpen()
     }
 
     override fun onStop() {
@@ -429,51 +398,12 @@ class MainActivity : AppCompatActivity() {
         lens.stop()
         releasePlayer()
         syncGps()
-        stopObd()
+        car.stop()
         b.road3d.stop()
         roadMap.route.pause() // na volta, rua e limite só valem com uma posição nova
         wifiCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         wifiCallback = null
         cm.bindProcessToNetwork(null)
-    }
-
-    // ---------------------------------------------------------------- registro de quedas
-
-    /** Guarda o erro de uma queda para mostrar na próxima abertura. */
-    private fun installCrashLogger() {
-        val f = File(filesDir, "crash.txt")
-        val prev = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            runCatching { f.writeText("DashLive ${BuildConfig.VERSION_NAME}\n" + android.util.Log.getStackTraceString(e)) }
-            prev?.uncaughtException(t, e)
-        }
-    }
-
-    private fun showLastCrash() {
-        val f = File(filesDir, "crash.txt")
-        if (!f.exists()) return
-        val text = runCatching { f.readText() }.getOrDefault("")
-        f.delete()
-        if (text.isBlank()) return
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val tv = android.widget.TextView(this).apply {
-            this.text = text.take(3000)
-            typeface = android.graphics.Typeface.MONOSPACE
-            textSize = 12f
-            setTextIsSelectable(true)
-            setTextColor(getColor(R.color.text))
-            setPadding(pad, pad, pad, pad)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("O app fechou na última vez")
-            .setView(android.widget.ScrollView(this).apply { addView(tv) })
-            .setNegativeButton("Fechar", null)
-            .setNeutralButton("Copiar") { _, _ ->
-                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cb.setPrimaryClip(android.content.ClipData.newPlainText("erro", text))
-                toast("Copiado")
-            }
-            .show()
     }
 
     // ---------------------------------------------------------------- vídeo
@@ -607,7 +537,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Botão Câmeras: frontal ou traseira (troca a lente na câmera); endereços RTSP ficam no "avançado". */
-    private fun pickCamera() {
+    internal fun pickCamera() {
         // getdvrstate diz se a traseira está ligada na câmera
         val rearOff = dvr?.rearConnected == false
         val items = arrayOf(
@@ -983,7 +913,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Endereço, motor de vídeo e versão: ficam em Ajustes → Sobre (não poluem a tela principal). */
-    private fun aboutLines(): List<Pair<String, String>> = listOf(
+    internal fun aboutLines(): List<Pair<String, String>> = listOf(
         "Endereço" to (if (customUrl.isBlank()) camIp else "personalizado"),
         "Motor de vídeo" to when {
             useNative -> "Nativo / TCP"
@@ -993,7 +923,7 @@ class MainActivity : AppCompatActivity() {
         "Versão do app" to "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
         "Pacote" to packageName,
         "Aparelho" to "${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE}",
-        "Tela" to (offeredRates().takeIf { it.isNotEmpty() }
+        "Tela" to (look.offeredRates().takeIf { it.isNotEmpty() }
             ?.joinToString("/") { "$it Hz" } ?: "taxa única"),
         "Licença" to "MIT",
         "Código" to "github.com/${BuildConfig.UPDATE_REPO}",
@@ -1090,202 +1020,47 @@ class MainActivity : AppCompatActivity() {
         b.overlay.layoutParams = lp
     }
 
-    /** "Outros" nos Ajustes: o que no celular sai da tela principal. */
-    private fun addOtherActions(box: LinearLayout, dismiss: () -> Unit) {
-        val d = resources.displayMetrics.density
-        section(box, "Outros")
-        val row = android.widget.GridLayout(this).apply { columnCount = 2 }
-        fun chip(label: String, act: () -> Unit) {
-            row.addView(android.widget.Button(this).apply {
-                text = label; isAllCaps = false
-                setOnClickListener { dismiss(); act() }
-            }, android.widget.GridLayout.LayoutParams().apply {
-                width = 0
-                columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
-                setMargins(0, (4 * d).toInt(), (8 * d).toInt(), 0)
-            })
-        }
-        chip("Carro (OBD2)…") { showObdDialog() }
-        chip("Diagnóstico") { runDiagnostics() }
-        chip("Verificar atualização") { checkForUpdate(manual = true) }
-        chip("Android Auto") { openAndroidAuto() }
-        box.addView(row, LinearLayout.LayoutParams(-1, -2))
+    /** Endereço da câmera digitado nos Ajustes: só reconecta o vídeo se mudou algo. */
+    internal fun setCamera(newIp: String, newUrl: String, tcp: Boolean) {
+        if (newIp == ip && newUrl == customUrl && tcp == forceTcp) return
+        ip = newIp; customUrl = newUrl; forceTcp = tcp
+        refreshInfo(); startPlayback()
     }
 
-    /** Título de seção dos Ajustes. */
-    private fun section(box: LinearLayout, title: String) {
-        val d = resources.displayMetrics.density
-        box.addView(TextView(this).apply {
-            text = title.uppercase()
-            textSize = 13f
-            letterSpacing = 0.08f
-            setTextColor(dynamicAccent ?: getColor(R.color.primary))
-            setPadding(0, ((if (box.childCount == 0) 4 else 22) * d).toInt(), 0, (4 * d).toInt())
-        })
+    internal fun resetCamera() {
+        ip = ""; customUrl = ""; forceTcp = false; mainPath = SOURCES[0].second; rearPath = SOURCES[1].second
+        refreshInfo(); startPlayback()
     }
 
-    private fun showSettings() {
-        val d = resources.displayMetrics.density
-        val pad = (22 * d).toInt()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, (8 * d).toInt(), pad, (8 * d).toInt())
-        }
-        // rola no celular (a lista ficou maior que a tela deitada)
-        val scroll = android.widget.ScrollView(this).apply { addView(box) }
+    /** Os avisos mudaram nos Ajustes: GPS, detecção e câmera de ré acompanham. */
+    internal fun onWarningsChanged() {
+        lens.onAutoRearChanged()
+        syncGps()
+        restartDetect()
+    }
 
-        section(box, "Assistência ao motorista")
-        val fcwBox = CheckBox(this).apply {
-            text = "Aviso de colisão frontal (acima de 20 km/h)"
-            isChecked = adasConfig.fcwOn
-        }
-        val ldwBox = CheckBox(this).apply {
-            text = "Aviso de saída de faixa (acima de 30 km/h)"
-            isChecked = adasConfig.ldwOn
-        }
-        box.addView(fcwBox); box.addView(ldwBox)
-        box.addView(TextView(this).apply {
-            text = "Experimental: só com a câmera frontal. É uma ajuda, não um sistema de segurança."
-            textSize = 13f
-            alpha = 0.7f
-        })
-        val sensGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val sensIds = Sensitivity.values().associateWith { View.generateViewId() }
-        for ((s, id) in sensIds) {
-            sensGroup.addView(RadioButton(this).apply {
-                this.id = id
-                text = when (s) { Sensitivity.LOW -> "Baixa"; Sensitivity.MEDIUM -> "Média"; Sensitivity.HIGH -> "Alta" }
-            })
-        }
-        sensGroup.check(sensIds.getValue(adasConfig.sensitivity))
-        val volLabel = TextView(this).apply { text = "Volume do aviso: ${adasConfig.volume}" }
-        val volBar = SeekBar(this).apply {
-            max = 100
-            progress = adasConfig.volume
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) { volLabel.text = "Volume do aviso: $p" }
-                override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) {}
-            })
-        }
-        box.addView(TextView(this).apply { text = "Sensibilidade"; setPadding(0, (10 * d).toInt(), 0, 0) })
-        box.addView(sensGroup); box.addView(volLabel); box.addView(volBar)
+    /** A aparência mudou nos Ajustes (ou num backup importado). */
+    internal fun onLookChanged() {
+        look.applyPrivacy()
+        applyGlass()
+        look.applyRefreshRate()
+        applyBrightness()
+    }
 
-        section(box, "Câmera de ré")
-        val autoRearBox = CheckBox(this).apply {
-            text = "Mostrar a câmera de ré ao ligar a seta"
-            isChecked = autoRearOn
-        }
-        box.addView(autoRearBox)
-        val holdOptions = listOf(0, 3, 5, 10)
-        val holdIds = holdOptions.associateWith { View.generateViewId() }
-        val holdGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        for ((sec, id) in holdIds) {
-            holdGroup.addView(RadioButton(this).apply {
-                this.id = id
-                text = if (sec == 0) "Só enquanto a seta está ligada" else "Mais $sec s depois de apagar a seta"
-            })
-        }
-        holdGroup.check(holdIds[autoRearHold] ?: holdIds.getValue(3))
-        box.addView(TextView(this).apply { text = "Tempo com a câmera de ré depois da seta"; setPadding(0, (10 * d).toInt(), 0, 0) })
-        box.addView(holdGroup)
-        box.addView(TextView(this).apply {
-            text = "Padrão: desligado. A câmera volta para a frontal quando o tempo acaba. Precisa do OBD2 para ler as setas."
-            textSize = 13f
-            alpha = 0.7f
-        })
+    internal fun checkForUpdate(manual: Boolean) = updates.check(manual)
 
-        section(box, "Diagnóstico")
-        val diagBox = CheckBox(this).apply {
-            text = "Gravar diagnóstico (dados e fotos) para análise"
-            isChecked = vision.diag != null
-        }
-        box.addView(diagBox)
-        box.addView(TextView(this).apply {
-            text = "Liga ao usar a Estrada. Guarda, a cada quadro, a fonte, a velocidade e os objetos vistos, e uma foto a cada 3 s. Fica na pasta do app (diagnostico)."
-            textSize = 13f
-            alpha = 0.7f
-        })
+    private fun applyGlass() = look.applyGlass(listOf(b.statusCard, b.infoCard, b.carCard, b.updateCard))
 
-        section(box, "Sobre")
-        for ((k, v) in aboutLines()) {
-            box.addView(TextView(this).apply { text = "$k: $v"; textSize = 15f })
-        }
+    private fun applyBrightness() = look.applyBrightness(nightRoad = roadMode && !b.road3d.day)
 
-        section(box, "Mapa da Estrada")
-        box.addView(TextView(this).apply {
-            text = "Guarde o mapa da sua cidade para ter a rua real sem internet (o tablet no carro fica no Wi-Fi da câmera)."
-            textSize = 13f
-            alpha = 0.7f
-        })
-        val mapsBtn = android.widget.Button(this).apply { text = "Mapas offline…"; isAllCaps = false }
-        box.addView(mapsBtn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (6 * d).toInt() })
-
-        section(box, "Câmera (avançado)")
-        val ipField = EditText(this).apply { hint = "IP da câmera (vazio = automático)"; setText(ip) }
-        val urlField = EditText(this).apply {
-            hint = "URL RTSP personalizada (opcional)"
-            setText(customUrl)
-        }
-        val tcpBox = CheckBox(this).apply {
-            text = "Forçar RTSP por TCP (use se a imagem não abrir)"
-            isChecked = forceTcp
-        }
-        box.addView(ipField); box.addView(urlField); box.addView(tcpBox)
-
-        var dlgRef: AlertDialog? = null
-        val applyStandard = addStandardSettings(box) { dlgRef?.dismiss() }
-
-        val applyAdas = {
-            adasConfig.enabled = fcwBox.isChecked || ldwBox.isChecked
-            adasConfig.fcwEnabled = fcwBox.isChecked
-            adasConfig.ldwEnabled = ldwBox.isChecked
-            adasConfig.sensitivity = sensIds.entries.firstOrNull { it.value == sensGroup.checkedRadioButtonId }?.key
-                ?: Sensitivity.MEDIUM
-            adasConfig.volume = volBar.progress
-            // diagnóstico: liga/desliga a gravação dos dados e fotos
-            if (diagBox.isChecked && vision.diag == null) {
-                vision.diag = DiagLog.start(this)
-                toast(if (vision.diag != null) "Diagnóstico ligado" else "Sem armazenamento para o diagnóstico")
-            } else if (!diagBox.isChecked && vision.diag != null) {
-                toast("Diagnóstico salvo em: ${vision.diag!!.path()}")
-                vision.diag = null
-            }
-            autoRearOn = autoRearBox.isChecked
-            autoRearHold = holdIds.entries.firstOrNull { it.value == holdGroup.checkedRadioButtonId }?.key ?: 3
-            lens.onAutoRearChanged()
-            syncGps()
-            restartDetect()
-        }
-
-        val dlg = AlertDialog.Builder(this)
-            .setTitle("Ajustes")
-            .setView(scroll)
-            .setPositiveButton("Salvar") { _, _ ->
-                applyAdas()
-                applyStandard()
-                // só reconecta o vídeo se mudou algo da câmera (antes reconectava sempre)
-                val newIp = ipField.text.toString().trim()
-                val newUrl = urlField.text.toString().trim()
-                if (newIp != ip || newUrl != customUrl || tcpBox.isChecked != forceTcp) {
-                    ip = newIp; customUrl = newUrl; forceTcp = tcpBox.isChecked
-                    refreshInfo(); startPlayback()
-                }
-            }
-            .setNeutralButton("Câmera padrão") { _, _ ->
-                ip = ""; customUrl = ""; forceTcp = false; mainPath = SOURCES[0].second; rearPath = SOURCES[1].second
-                refreshInfo(); startPlayback()
-            }
-            .setNegativeButton("Cancelar", null)
-            .create()
-        dlgRef = dlg
-        mapsBtn.setOnClickListener { dlg.dismiss(); showOfflineMaps() }
-        addOtherActions(box) { dlg.dismiss() }
-        dlg.show()
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        settings.onActivityResult(requestCode, resultCode, data)
     }
 
     /** Mapas offline (Ajustes → Mapas offline…). */
-    private fun showOfflineMaps() {
+    internal fun showOfflineMaps() {
         OfflineMapsDialog(this, cm, position = {
             lastPosition.get() ?: if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
                 runCatching {
@@ -1299,96 +1074,9 @@ class MainActivity : AppCompatActivity() {
         }).show()
     }
 
-    private fun hideSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, b.root).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    }
-
-    // ---------------------------------------------------------------- atualização
-
-    /** [manual] = o usuário tocou em "Atualizar"; mostra também as mensagens de erro e "tudo em dia". */
-    private fun checkForUpdate(manual: Boolean) {
-        if (downloading) return
-        if (manual) toast("Verificando atualização…")
-        Thread {
-            val result = Updater.check(cm, BuildConfig.VERSION_NAME)
-            runOnUiThread {
-                when (result) {
-                    is Updater.Check.Available -> showUpdate(result.release)
-                    Updater.Check.UpToDate ->
-                        if (manual) toast("Você já está na versão mais recente (${BuildConfig.VERSION_NAME})")
-                    Updater.Check.NoInternet ->
-                        if (manual) toast(
-                            "Sem internet. Saia do Wi-Fi da câmera e conecte a um Wi-Fi com internet para atualizar."
-                        )
-                    is Updater.Check.Failed ->
-                        if (manual) toast("Não foi possível verificar: ${result.reason}")
-                }
-            }
-        }.start()
-    }
-
-    private fun showUpdate(release: Updater.Release) {
-        pendingRelease = release
-        downloadedApk = null
-        val mb = if (release.sizeBytes > 0) " • %.1f MB".format(release.sizeBytes / 1048576.0) else ""
-        b.updateGlass.visibility = View.VISIBLE
-        b.updateTitle.text = "Nova versão ${release.tag}$mb"
-        b.updateNotes.text = release.notes.ifBlank { "Melhorias e correções." }
-        b.updateProgress.visibility = View.GONE
-        b.btnUpdateNowText.text = "Baixar e instalar"
-        b.lblUpdate.text = "Atualizar •"
-        // celular: o botão só aparece quando há versão nova
-        if (phone) b.btnUpdate.visibility = View.VISIBLE
-    }
-
-    private fun onUpdateButton() {
-        val release = pendingRelease ?: return
-        // Já baixado (ex.: o usuário voltou da tela de permissão): só instala
-        downloadedApk?.let { if (it.exists()) { Updater.install(this, it); return } }
-        if (downloading) return
-
-        downloading = true
-        b.updateProgress.visibility = View.VISIBLE
-        b.updateProgress.isIndeterminate = true
-        b.btnUpdateNowText.text = "Baixando…"
-        Thread {
-            try {
-                val apk = Updater.download(this, cm, release) { pct ->
-                    runOnUiThread {
-                        if (pct >= 0) {
-                            b.updateProgress.isIndeterminate = false
-                            b.updateProgress.progress = pct
-                            b.btnUpdateNowText.text = "Baixando… $pct%"
-                        }
-                    }
-                }
-                runOnUiThread {
-                    downloading = false
-                    downloadedApk = apk
-                    b.btnUpdateNowText.text = "Instalar agora"
-                    b.updateProgress.visibility = View.GONE
-                    if (!Updater.install(this, apk)) {
-                        toast("Permita instalar apps do DashLive e volte para concluir.")
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    downloading = false
-                    b.updateProgress.visibility = View.GONE
-                    b.btnUpdateNowText.text = "Tentar de novo"
-                    toast("Falha no download: ${e.message}")
-                }
-            }
-        }.start()
-    }
-
     // ---------------------------------------------------------------- diagnóstico
 
-    private fun runDiagnostics() {
+    internal fun runDiagnostics() {
         toast("Testando a câmera… leva uns 20 segundos")
         val target = camIp
         Thread {
@@ -1398,21 +1086,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDiagnostics(r: Diagnostics.Result) {
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val text = android.widget.TextView(this).apply {
-            this.text = r.report
-            typeface = android.graphics.Typeface.MONOSPACE
-            textSize = 13f
-            setTextIsSelectable(true)
-            setTextColor(getColor(R.color.text))
-            setPadding(pad, pad, pad, pad)
-        }
-        val scroll = android.widget.ScrollView(this).apply { addView(text) }
         val builder = AlertDialog.Builder(this)
             .setTitle("Diagnóstico da câmera")
-            .setView(scroll)
+            .setView(info.textView(r.report, 13f, mono = true))
             .setNegativeButton("Fechar", null)
-            .setNeutralButton("Copiar / compartilhar") { _, _ -> shareDiagnostic(r.report) }
+            .setNeutralButton("Copiar / compartilhar") { _, _ -> info.shareDiagnostic(r.report) }
         r.workingUrl?.let { url ->
             builder.setPositiveButton("Usar e conectar") { _, _ ->
                 customUrl = url
@@ -1426,7 +1104,7 @@ class MainActivity : AppCompatActivity() {
      * Android Auto no tablet é feito pelo app Open Headunit (projeto separado, licença AGPL).
      * O DashLive só o abre; sem ele instalado, mostra o caminho para baixar.
      */
-    private fun openAndroidAuto() {
+    internal fun openAndroidAuto() {
         val intent = packageManager.getLaunchIntentForPackage(HEADUNIT_PKG)
         if (intent != null) {
             startActivity(intent)
@@ -1441,14 +1119,7 @@ class MainActivity : AppCompatActivity() {
                     "3. Volte aqui e toque em Android Auto: o DashLive abre o Open Headunit."
             )
             .setPositiveButton("Abrir página de download") { _, _ ->
-                runCatching {
-                    startActivity(
-                        android.content.Intent(
-                            android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://github.com/andreknieriem/open-headunit/releases/latest")
-                        )
-                    )
-                }
+                info.open("https://github.com/andreknieriem/open-headunit/releases/latest")
             }
             .setNegativeButton("Fechar", null)
             .show()
@@ -1456,12 +1127,14 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- simulação da estrada
 
+    internal fun openRoad() { if (!roadMode) toggleRoad() }
+
     private fun toggleRoad() {
         roadMode = !roadMode
         trips.recording = roadMode
         if (!roadMode) trips.stop()
         if (roadMode) updateDay() // define dia/noite já ao abrir (para o modo noturno)
-        applyNightDim()
+        applyBrightness()
         if (!phone) b.overlay.visibility = if (roadMode || b.livePill.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         b.roadView.visibility = if (roadMode) View.VISIBLE else View.GONE
         b.adasOverlay.visibility = if (roadMode) View.VISIBLE else View.GONE
@@ -1521,29 +1194,6 @@ class MainActivity : AppCompatActivity() {
     /** O sol está alto de verdade (hora e lugar), seja qual for o botão dia/noite da cena. */
     @Volatile private var sunUp = true
 
-    /**
-     * Dia ou noite na cena 3D: "auto" usa a altura do sol na última posição do GPS (sem posição
-     * ainda: das 6h às 18h); "day"/"night" forçam pelo botão da Estrada.
-     */
-    /**
-     * Modo noturno: com a Estrada aberta à noite, o brilho da tela baixa (o motorista não fica
-     * ofuscado). Fora disso, volta ao brilho do sistema. Ligado por padrão (pref nightDim).
-     */
-    private fun applyNightDim() {
-        val dim = roadMode && !b.road3d.day && prefs.getBoolean("nightDim", true)
-        // economia: teto de brilho honesto (0,6); o modo noturno continua mais escuro
-        val target = when {
-            dim -> 0.2f
-            prefs.getBoolean("economyMode", false) -> 0.6f
-            else -> android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        }
-        val lp = window.attributes
-        if (lp.screenBrightness != target) {
-            lp.screenBrightness = target
-            window.attributes = lp
-        }
-    }
-
     private fun updateDay() {
         dayCheckedAt = SystemClock.elapsedRealtime()
         val mode = prefs.getString("roadDay", "auto")
@@ -1551,7 +1201,7 @@ class MainActivity : AppCompatActivity() {
             ?: (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17)
         val day = when (mode) { "day" -> true; "night" -> false; else -> sunUp }
         b.road3d.day = day
-        applyNightDim()
+        applyBrightness()
         b.roadView.dayLabel = when (mode) {
             "day" -> "Dia ☀"
             "night" -> "Noite ☾"
@@ -1601,7 +1251,7 @@ class MainActivity : AppCompatActivity() {
             val kmh = if (loc.hasSpeed()) GpsSpeed.kmh(loc.speed, accS, accH) else null
             trips.record(loc.latitude, loc.longitude, kmh, bearing)
             // com o OBD2 conectado, a velocidade do carro tem prioridade (mais precisa e sem atraso)
-            if (kmh != null && !obdFresh && !fakeMap) {
+            if (kmh != null && !car.fresh && !fakeMap) {
                 b.roadView.speedKmh = kmh
                 egoKmh = kmh; egoAt = SystemClock.elapsedRealtime()
             }
@@ -1681,244 +1331,17 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_LOCATION && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) syncGps()
         if (requestCode == REQ_CAMERA && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) startPlayback()
-        if (requestCode == REQ_BT) {
-            if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) showObdDialog()
-            else toast("Sem a permissão de Bluetooth o DashLive não consegue falar com o adaptador OBD2.")
-        }
+        if (requestCode == CarPanel.REQUEST) car.onPermission(grantResults.any { it == PackageManager.PERMISSION_GRANTED })
     }
 
-    // ---------------------------------------------------------------- carro (OBD2)
-
-    private var obd: ObdManager? = null
-    /** Hora da última velocidade do OBD; enquanto recente, ela tem prioridade sobre o GPS. */
-    private var obdSpeedAt = 0L
-    private val obdFresh: Boolean
-        get() = SystemClock.elapsedRealtime() - obdSpeedAt < 3000
-    private var obdAddr: String
-        get() = prefs.getString("obdAddr", "")!!
-        set(v) = prefs.edit().putString("obdAddr", v).apply()
-    private var obdName: String
-        get() = prefs.getString("obdName", "")!!
-        set(v) = prefs.edit().putString("obdName", v).apply()
-
-    private fun hasBtPermission() = Build.VERSION.SDK_INT < 31 ||
-        checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-
-    private fun startObd() {
-        if (obd != null || obdAddr.isBlank()) return
-        if (!hasBtPermission()) { showCarStatus("Toque para permitir o Bluetooth", false); return }
-        obd = ObdManager(
-            this, obdAddr,
-            onState = { text, ok ->
-                runOnUiThread {
-                    if (obd != null) showCarStatus(if (ok) "$obdName • conectado" else text, ok)
-                    // carro ligado (OBD conectou): abre a Estrada sozinha, se a opção estiver ligada
-                    if (ok && obd != null && !roadMode && prefs.getBoolean("autoRoad", true)) toggleRoad()
-                }
-            },
-            onData = { d -> runOnUiThread { if (obd != null) showCarData(d) } },
-        ).also { it.start() }
-    }
-
-    private fun stopObd() {
-        obd?.stop()
-        obd = null
-        obdSpeedAt = 0L
-        handler.removeCallbacks(blinkTick)
-        showLights(left = false, right = false, low = false, high = false)
-        b.carLights.visibility = View.GONE
-        b.roadView.lightsKnown = false
-    }
-
-    private fun showCarStatus(text: String, ok: Boolean) {
-        b.carStatus.text = text
-        b.carDot.setBackgroundResource(if (ok) R.drawable.bg_ok_dot else R.drawable.bg_warn_dot)
-        if (!ok) {
-            b.carValues.visibility = View.GONE
-            b.carVolts.text = ""
-            b.carLights.visibility = View.GONE
-            showLights(left = false, right = false, low = false, high = false)
-            b.roadView.lightsKnown = false
-        }
-    }
-
-    private fun showCarData(d: ObdManager.Data) {
-        b.carValues.visibility = View.VISIBLE
-        b.carSpeed.text = d.speed?.toString() ?: "--"
-        b.carRpm.text = d.rpm?.toString() ?: "--"
-        b.carTemp.text = d.coolant?.toString() ?: "--"
-        b.carFuel.text = d.fuel?.toString() ?: "--"
-        b.carVolts.text = d.volts?.let { "%.1f V".format(it) } ?: ""
-        if (d.speed != null) {
-            obdSpeedAt = SystemClock.elapsedRealtime()
-            egoKmh = d.speed.toFloat(); egoAt = obdSpeedAt
-            if (roadMode && !trips.replaying) b.roadView.speedKmh = d.speed.toFloat()
-        }
-        // Setas e faróis (Ford Ka). A 0x3B3 chega ~2x/s e manda no liga/desliga; a 0x3C3 (a cada ~3 s)
-        // só diz se é farol baixo ou alto. Mensagem velha (escuta perdida, ignição desligada) = apagado.
-        val now = SystemClock.elapsedRealtime()
-        val bodyOk = d.bodyAt > 0 && now - d.bodyAt < 3000
-        val beamsOk = d.beamsAt > 0 && now - d.beamsAt < 10_000
-        val high = beamsOk && d.highBeam && (!bodyOk || d.lights)
-        val low = !high && (if (bodyOk) d.lights else beamsOk && d.lowBeam)
-        b.carLights.visibility = if (d.bodyAt > 0 || d.beamsAt > 0) View.VISIBLE else View.GONE
-        b.roadView.lightsKnown = bodyOk || beamsOk
-        showLights(bodyOk && d.left, bodyOk && d.right, low, high)
-    }
-
-    /** Setas do carro (OBD); o LDW lê na thread do detector. */
-    @Volatile private var turnL = false
-    @Volatile private var turnR = false
-
-    private fun showLights(left: Boolean, right: Boolean, low: Boolean, high: Boolean) {
-        val wasTurning = turnL || turnR
-        turnL = left
-        turnR = right
-        if (wasTurning != (left || right)) lens.onTurnSignal(left || right)
-        b.carLowBeam.alpha = if (low) 1f else LIGHT_OFF
-        b.carHighBeam.alpha = if (high) 1f else LIGHT_OFF
-        if (!roadDemo) {
-            b.roadView.turnLeft = left
-            b.roadView.turnRight = right
-            b.roadView.lowBeam = low
-            b.roadView.highBeam = high
-        }
-        blinkTick.run()
-    }
-
-    /** Pisca das setas no cartão, no ritmo do carro (o RoadView pisca no mesmo relógio). */
-    private val blinkTick = object : Runnable {
-        override fun run() {
-            handler.removeCallbacks(this)
-            val on = RoadView.blinkOn()
-            b.carTurnLeft.alpha = if (turnL && on) 1f else LIGHT_OFF
-            b.carTurnRight.alpha = if (turnR && on) 1f else LIGHT_OFF
-            if (turnL || turnR) handler.postDelayed(this, 60)
-        }
-    }
-
-    /** Toque no cartão "Carro": escolher o adaptador pareado, descobrir sinais ou esquecer. */
-    private fun showObdDialog() {
-        if (!hasBtPermission()) {
-            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), REQ_BT)
-            return
-        }
-        val bt = getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
-        if (bt == null) { toast("Este tablet não tem Bluetooth"); return }
-        if (!bt.isEnabled) { toast("Ligue o Bluetooth do tablet"); openBtSettings(); return }
-        fun looksObd(n: String?) = n != null && Regex("OBD|ELM|V-?LINK|VGATE|KONNWEI", RegexOption.IGNORE_CASE).containsMatchIn(n)
-        val devices = runCatching { bt.bondedDevices.toList() }.getOrDefault(emptyList())
-            .sortedByDescending { looksObd(it.name) }
-        val names = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
-        if (obdAddr.isNotBlank() && obd?.connected != true) {
-            // depois de algumas falhas as tentativas ficam espaçadas (até 2 min): isto tenta já
-            names += "Tentar conectar agora ($obdName)"
-            actions += { stopObd(); startObd() }
-        }
-        for (d in devices) {
-            val n = d.name ?: d.address
-            names += if (d.address == obdAddr) "✓  $n" else n
-            actions += {
-                obdAddr = d.address
-                obdName = n
-                stopObd()
-                startObd()
-            }
-        }
-        names += "Parear um adaptador novo…"
-        actions += {
-            toast("Pareie o adaptador (costuma aparecer como OBDII; senha 1234 ou 0000) e volte aqui.")
-            openBtSettings()
-        }
-        if (obd?.connected == true) {
-            names += "Descobrir sinais (seta, farol)…"
-            actions += { showSniffDialog() }
-        }
-        if (obdAddr.isNotBlank()) {
-            names += "Esquecer o adaptador"
-            actions += {
-                stopObd()
-                obdAddr = ""; obdName = ""
-                showCarStatus("Toque para escolher o adaptador", false)
-            }
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Adaptador OBD2 (ELM327) pareado")
-            .setItems(names.toTypedArray()) { _, i -> actions[i]() }
-            .setNegativeButton("Fechar", null)
-            .show()
-    }
-
-    private fun openBtSettings() {
-        runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
-    }
-
-    /**
-     * Seta e farol não fazem parte do OBD2 padrão. Este modo grava 60 s de tudo o que passa na rede
-     * do carro enquanto a pessoa liga seta/farol na ordem pedida; depois o arquivo é analisado para
-     * achar quais mensagens mudam (Ford: pode estar só na rede MS-CAN, que o ELM327 comum não alcança).
-     */
-    private fun showSniffDialog() {
-        val o = obd ?: return
-        val steps = listOf(
-            Triple(0, "parado", "Carro ligado e parado.\nNão mexa em nada."),
-            Triple(12, "seta_esq", "AGORA: ligue a SETA DA ESQUERDA"),
-            Triple(24, "seta_dir", "AGORA: desligue a seta e ligue a SETA DA DIREITA"),
-            Triple(36, "farol_baixo", "AGORA: desligue a seta e ligue o FAROL BAIXO"),
-            Triple(48, "farol_alto", "AGORA: ligue o FAROL ALTO"),
-            Triple(60, "desligado", "AGORA: desligue os faróis.\nNão mexa em mais nada."),
-        )
-        val total = 72
-        val pad = (24 * resources.displayMetrics.density).toInt()
-        val tv = android.widget.TextView(this).apply {
-            textSize = 22f
-            setTextColor(getColor(R.color.text))
-            setPadding(pad, pad, pad, pad)
-        }
-        val dlg = AlertDialog.Builder(this)
-            .setTitle("Descobrir sinais do carro")
-            .setView(tv)
-            .setNegativeButton("Fechar", null)
-            .setCancelable(false)
-            .show()
-        var done = false
-        val file = File(getExternalFilesDir(null), "obd_sinais.txt")
-        val t0 = SystemClock.elapsedRealtime()
-        o.sniffPhase = steps[0].second
-        o.recordSignals(file, total) { msg ->
-            runOnUiThread {
-                done = true
-                tv.textSize = 16f
-                tv.text = "Pronto!\n$msg\n\nCom o tablet no PC, o Claude lê esse arquivo e procura a seta e o farol."
-            }
-        }
-        // bipe a cada passo novo: com a mão na alavanca não dá para ficar olhando a tela
-        val beeper = runCatching {
-            android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 90)
-        }.getOrNull()
-        var lastStep = -1
-        val tick = object : Runnable {
-            override fun run() {
-                if (done || !dlg.isShowing) { beeper?.release(); return }
-                val s = ((SystemClock.elapsedRealtime() - t0) / 1000).toInt()
-                val i = steps.indexOfLast { it.first <= s }
-                val step = steps[i]
-                if (i != lastStep && s < total) {
-                    if (lastStep >= 0) beeper?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 250)
-                    lastStep = i
-                }
-                o.sniffPhase = step.second
-                val next = steps.getOrNull(i + 1)
-                tv.text = when {
-                    s >= total -> "Salvando…"
-                    next != null -> "Passo ${i + 1} de ${steps.size}\n\n${step.third}\n\nPróximo passo em ${next.first - s} s"
-                    else -> "Passo ${i + 1} de ${steps.size}\n\n${step.third}\n\nTermina em ${total - s} s"
-                }
-                handler.postDelayed(this, 250)
-            }
-        }
-        handler.post(tick)
+    /** As luzes do carro aparecem na Estrada (na demonstração são de mentira). */
+    private fun onCarLights(l: CarPanel.Lights) {
+        b.roadView.lightsKnown = l.known
+        if (roadDemo) return
+        b.roadView.turnLeft = l.left
+        b.roadView.turnRight = l.right
+        b.roadView.lowBeam = l.low
+        b.roadView.highBeam = l.high
     }
 
     /** Pega um quadro do vídeo e manda analisar, sem travar a tela. */
@@ -1953,7 +1376,7 @@ class MainActivity : AppCompatActivity() {
         val bmp = if (phoneCamMode && phoneRot != 0) rotateBitmap(raw, phoneRot) else raw
         val focal = if (phoneCamMode) (phoneCam?.focal ?: 0f) * maxOf(bmp.width, bmp.height)
             else adasConfig.calibrationFPx * bmp.width / 640f
-        vision.look(Frame(bmp, front, rear, phoneCamMode, focal, egoSpeed(), night = !sunUp, turnL, turnR))
+        vision.look(Frame(bmp, front, rear, phoneCamMode, focal, egoSpeed(), night = !sunUp, car.lights.left, car.lights.right))
     }
 
     /** O que o detector viu, já acompanhado entre quadros (os mesmos objetos do aviso de colisão). */
@@ -1965,7 +1388,7 @@ class MainActivity : AppCompatActivity() {
         b.roadView.update(objs)
     }
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    internal fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     /** Nível térmico do aparelho (0 = frio ... 4 = crítico); 0 em versões antigas do Android. */
     private fun thermalLevel(): Int =
@@ -1979,486 +1402,12 @@ class MainActivity : AppCompatActivity() {
         return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
     }
 
-    // ---------------------------------------------------------------- padronização
-
-    /** Taxas que a tela deste aparelho reporta (Hz). */
-    private fun offeredRates(): List<Int> {
-        val display = if (Build.VERSION.SDK_INT >= 30) display
-            else @Suppress("DEPRECATION") windowManager.defaultDisplay
-        return DisplayRates.offered(display?.supportedModes?.map { it.refreshRate } ?: emptyList())
-    }
-
-    /**
-     * 90/120 FPS: escolhe um modo que o aparelho reporta (mesma resolução, taxa pedida);
-     * economia limita a 60 Hz. Aparelho de taxa única: não mexe em nada.
-     */
-    private fun applyRefreshRate() {
-        val display = if (Build.VERSION.SDK_INT >= 30) display
-            else @Suppress("DEPRECATION") windowManager.defaultDisplay
-        val modes = display?.supportedModes ?: return
-        val offered = DisplayRates.offered(modes.map { it.refreshRate })
-        val wanted = prefs.getInt("refreshRate", 0)
-        val target = DisplayRates.effective(offered, wanted, prefs.getBoolean("economyMode", false))
-        val lp = window.attributes
-        if (target == null) {
-            if (lp.preferredDisplayModeId != 0) { lp.preferredDisplayModeId = 0; window.attributes = lp }
-            return
-        }
-        val current = display.mode
-        val mode = modes.filter {
-            kotlin.math.round(it.refreshRate).toInt() == target &&
-                it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
-        }.firstOrNull() ?: modes.firstOrNull { kotlin.math.round(it.refreshRate).toInt() == target }
-        if (mode != null && lp.preferredDisplayModeId != mode.modeId) {
-            lp.preferredDisplayModeId = mode.modeId
-            window.attributes = lp
-        }
-    }
-
-    /** Tema dinâmico honesto: cor de destaque do papel de parede (Android 12+) nos títulos/destaques.
-     *  A base escura continua — é tela de carro, não pode clarear com o papel de parede. */
-    private fun dynamicAccentColor(): Int? {
-        if (!prefs.getBoolean("dynamicTheme", true)) return null
-        if (Build.VERSION.SDK_INT < 31) return null
-        return runCatching { getColor(android.R.color.system_accent1_200) }.getOrNull()
-    }
-
-    /**
-     * Vidro (LiquidGlass) nos cartões flutuantes (estado, câmera, carro, atualização).
-     * Desligado (Ajustes → Tela) ou no modo economia, os cartões voltam ao fundo
-     * grafite de sempre. Cena, vídeo e barra de baixo nunca entram no vidro:
-     * a superfície de vídeo/3D não pode ser hospedada pelo ComposeView da biblioteca.
-     */
-    private fun applyLiquidGlass() {
-        val on = prefs.getBoolean("liquidGlass", true) && !prefs.getBoolean("economyMode", false)
-        for (card in listOf(b.statusCard, b.infoCard, b.carCard, b.updateCard)) {
-            if (on) {
-                card.background = null
-                card.glassBackground(Glass.Regular, 24f)
-            } else {
-                card.glassBackground(null)
-                card.setBackgroundResource(R.drawable.bg_card)
-            }
-        }
-    }
-
-    private fun applyScreenPrivacy() {
-        if (prefs.getBoolean("screenPrivacy", false)) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-    }
-
-    /** Trava opcional ao abrir (opt-in). Sem biometria/senha no aparelho, não trava ninguém fora. */
-    private fun maybeBiometricLock() {
-        if (biometricUnlocked || !prefs.getBoolean("biometricLock", false)) return
-        val authenticators = if (Build.VERSION.SDK_INT >= 30) {
-            BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        } else {
-            BiometricManager.Authenticators.BIOMETRIC_WEAK
-        }
-        if (BiometricManager.from(this).canAuthenticate(authenticators) !=
-            BiometricManager.BIOMETRIC_SUCCESS
-        ) return
-        val prompt = BiometricPrompt(
-            this, ContextCompat.getMainExecutor(this),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    biometricUnlocked = true
-                }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    if (!biometricUnlocked) finish()
-                }
-            },
-        )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("DashLive")
-            .setSubtitle("Confirme para abrir")
-            .setAllowedAuthenticators(authenticators)
-            .apply {
-                if (Build.VERSION.SDK_INT < 30) setNegativeButtonText("Cancelar")
-            }
-            .build()
-        runCatching { prompt.authenticate(info) }
-    }
-
-    /** Primeira abertura: introdução pulável. Versão nova: novidades uma vez. */
-    private fun maybeOnboardingOrWhatsNew() {
-        if (!prefs.getBoolean("onboardingSeen", false)) {
-            prefs.edit().putBoolean("onboardingSeen", true)
-                .putString("lastSeenVersion", BuildConfig.VERSION_NAME).apply()
-            showOnboarding(0)
-        } else if (prefs.getString("lastSeenVersion", "") != BuildConfig.VERSION_NAME) {
-            prefs.edit().putString("lastSeenVersion", BuildConfig.VERSION_NAME).apply()
-            showTextDialog(StandardTexts.WHATS_NEW_TITLE, StandardTexts.WHATS_NEW)
-        }
-    }
-
-    private fun showOnboarding(page: Int) {
-        val (title, body) = StandardTexts.ONBOARDING[page]
-        val last = page == StandardTexts.ONBOARDING.lastIndex
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(body)
-            .setPositiveButton(if (last) "Começar" else "Próximo") { _, _ ->
-                if (!last) showOnboarding(page + 1)
-            }
-            .apply { if (!last) setNegativeButton("Pular", null) }
-            .show()
-    }
-
-    private fun showTextDialog(title: String, body: String) {
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val tv = TextView(this).apply {
-            text = body; textSize = 15f; setTextIsSelectable(true)
-            setTextColor(getColor(R.color.text)); setPadding(pad, pad, pad, pad)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(android.widget.ScrollView(this).apply { addView(tv) })
-            .setPositiveButton("Fechar", null)
-            .show()
-    }
-
-    private fun showPermissionsExplained() {
-        val granted = mapOf(
-            "Câmera" to Manifest.permission.CAMERA,
-            "Localização (GPS)" to Manifest.permission.ACCESS_FINE_LOCATION,
-            "Bluetooth" to Manifest.permission.BLUETOOTH_CONNECT,
-        )
-        val body = StandardTexts.PERMISSIONS.joinToString("\n\n") { (name, why) ->
-            val state = granted[name]?.let {
-                if (checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED) " (permitida)"
-                else " (não permitida)"
-            } ?: ""
-            "• $name$state — $why"
-        }
-        showTextDialog("Permissões explicadas", body)
-    }
-
     /** Atalhos do ícone: Estrada / Câmeras / Ajustes. */
     private fun handleShortcutIntent(intent: Intent?) {
         when (intent?.action) {
-            "com.dashlive.app.OPEN_ROAD" -> if (!roadMode) toggleRoad()
+            "com.dashlive.app.OPEN_ROAD" -> openRoad()
             "com.dashlive.app.OPEN_CAMERAS" -> pickCamera()
-            "com.dashlive.app.OPEN_SETTINGS" -> showSettings()
-        }
-    }
-
-    /** Diagnóstico exportável: copiar, compartilhar texto ou arquivo .txt (sem posição/OBD). */
-    private fun shareDiagnostic(report: String) {
-        AlertDialog.Builder(this)
-            .setTitle("Diagnóstico")
-            .setItems(arrayOf("Copiar", "Compartilhar texto", "Compartilhar arquivo (.txt)")) { _, i ->
-                when (i) {
-                    0 -> {
-                        val cb = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cb.setPrimaryClip(android.content.ClipData.newPlainText("diagnostico", report))
-                        toast("Copiado")
-                    }
-                    1 -> shareText("Diagnóstico do DashLive", report)
-                    else -> {
-                        val dir = File(cacheDir, "diagnostico").apply { mkdirs() }
-                        val f = File(dir, "dashlive-diagnostico.txt").apply { writeText(report) }
-                        val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
-                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }, "Compartilhar diagnóstico"))
-                    }
-                }
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
-    private fun shareText(subject: String, body: String) {
-        runCatching {
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, subject)
-                putExtra(Intent.EXTRA_TEXT, body)
-            }, subject))
-        }
-    }
-
-    /** Resumo sem segredo para feedback: versão, aparelho, motor. Sem posição, sem OBD, sem IP. */
-    private fun feedbackSummary(): String =
-        "DashLive ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
-            "${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE}\n" +
-            "Motor de vídeo: ${if (useNative) "nativo" else "ExoPlayer"}\n" +
-            "Tela: ${offeredRates().joinToString("/") { "$it Hz" }}\n\nDescreva o problema:\n"
-
-    private fun showFeedback() {
-        AlertDialog.Builder(this)
-            .setTitle("Enviar feedback")
-            .setItems(arrayOf("Abrir issue no GitHub", "Compartilhar com resumo do aparelho")) { _, i ->
-                if (i == 0) {
-                    runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://github.com/${BuildConfig.UPDATE_REPO}/issues/new")))
-                    }
-                } else {
-                    shareText("Feedback do DashLive", feedbackSummary())
-                }
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
-    private fun shareApp() {
-        shareText(
-            "DashLive 70mai",
-            "DashLive: vídeo ao vivo da câmera 70mai A200 no celular/tablet, com Estrada 3D e OBD2.\n" +
-                "https://github.com/${BuildConfig.UPDATE_REPO}/releases/latest",
-        )
-    }
-
-    /** Busca global nos ajustes/funções. */
-    private fun showSettingsSearch() {
-        val d = resources.displayMetrics.density
-        val pad = (20 * d).toInt()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, (8 * d).toInt(), pad, (8 * d).toInt())
-        }
-        val field = EditText(this).apply { hint = "Buscar: mapa, biometria, backup…" }
-        val list = android.widget.ListView(this)
-        box.addView(field)
-        box.addView(list, LinearLayout.LayoutParams(-1, (320 * d).toInt()))
-        var entries = SettingsSearch.filter("")
-        val adapter = android.widget.ArrayAdapter(
-            this, android.R.layout.simple_list_item_1, entries.map { it.title }.toMutableList()
-        )
-        list.adapter = adapter
-        val dlg = AlertDialog.Builder(this)
-            .setTitle("Buscar nos ajustes")
-            .setView(box)
-            .setNegativeButton("Fechar", null)
-            .create()
-        field.addTextChangedListener(object : android.text.TextWatcher {
-            override fun afterTextChanged(s: android.text.Editable?) {
-                entries = SettingsSearch.filter(s?.toString() ?: "")
-                adapter.clear(); adapter.addAll(entries.map { it.title }); adapter.notifyDataSetChanged()
-            }
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-        })
-        list.setOnItemClickListener { _, _, i, _ ->
-            dlg.dismiss()
-            openSearchEntry(entries[i].id)
-        }
-        dlg.show()
-    }
-
-    private fun openSearchEntry(id: String) {
-        when (id) {
-            "cameras" -> pickCamera()
-            "estrada" -> if (!roadMode) toggleRoad()
-            "viagens" -> trips.show()
-            "mapas" -> showOfflineMaps()
-            "obd" -> showObdDialog()
-            "diagnostico" -> runDiagnostics()
-            "atualizar" -> checkForUpdate(manual = true)
-            "permissoes" -> showPermissionsExplained()
-            "privacidade" -> showTextDialog(StandardTexts.PRIVACY_TITLE, StandardTexts.PRIVACY)
-            "agradecimentos" -> showTextDialog(StandardTexts.CREDITS_TITLE, StandardTexts.CREDITS)
-            "novidades" -> showTextDialog(StandardTexts.WHATS_NEW_TITLE, StandardTexts.WHATS_NEW)
-            "feedback" -> showFeedback()
-            "compartilhar" -> shareApp()
-            "android-auto" -> openAndroidAuto()
-            "introducao" -> showOnboarding(0)
-            // o resto mora nos Ajustes (a seção certa está lá dentro)
-            else -> showSettings()
-        }
-    }
-
-    // ---- backup das configurações (SAF: o usuário escolhe o arquivo) ----
-    private fun exportBackup() {
-        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/json"
-            putExtra(Intent.EXTRA_TITLE, "dashlive-ajustes.json")
-        }
-        runCatching { @Suppress("DEPRECATION") startActivityForResult(intent, REQ_BACKUP_EXPORT) }
-            .onFailure { toast("Não foi possível abrir o seletor de arquivo") }
-    }
-
-    private fun importBackup() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-        }
-        runCatching { @Suppress("DEPRECATION") startActivityForResult(intent, REQ_BACKUP_IMPORT) }
-            .onFailure { toast("Não foi possível abrir o seletor de arquivo") }
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        val uri = data?.data ?: return
-        if (resultCode != RESULT_OK) return
-        when (requestCode) {
-            REQ_BACKUP_EXPORT -> runCatching {
-                val json = SettingsBackup.export(prefs.all)
-                contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
-                    ?: error("sem acesso ao arquivo")
-                toast("Backup exportado (sem endereço da câmera, posição ou OBD)")
-            }.onFailure { toast("Falha ao exportar: ${it.message}") }
-            REQ_BACKUP_IMPORT -> runCatching {
-                val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("sem acesso ao arquivo")
-                val values = SettingsBackup.import(text)
-                val ed = prefs.edit()
-                for ((k, v) in values) when (v) {
-                    is Boolean -> ed.putBoolean(k, v)
-                    is Int -> ed.putInt(k, v)
-                    is Float -> ed.putFloat(k, v)
-                    is String -> ed.putString(k, v)
-                }
-                ed.apply()
-                applyScreenPrivacy(); dynamicAccent = dynamicAccentColor(); applyRefreshRate(); applyNightDim()
-                toast("Configurações importadas (${values.size} itens). Reabra os Ajustes para conferir.")
-            }.onFailure { toast("Não importou: ${it.message}") }
-        }
-    }
-
-    /**
-     * Seções novas dos Ajustes (padronização). Devolve a função que salva ao tocar em Salvar.
-     * [dismiss] fecha o diálogo dos Ajustes para abrir outra tela.
-     */
-    private fun addStandardSettings(box: LinearLayout, dismiss: () -> Unit): () -> Unit {
-        val d = resources.displayMetrics.density
-        fun note(text: String) = box.addView(TextView(this).apply {
-            this.text = text; textSize = 13f; alpha = 0.7f
-        })
-        fun check(label: String, key: String, def: Boolean): CheckBox =
-            CheckBox(this).apply {
-                text = label
-                isChecked = prefs.getBoolean(key, def)
-                minHeight = (48 * d).toInt()
-            }.also { box.addView(it) }
-        fun action(label: String, act: () -> Unit) {
-            box.addView(android.widget.Button(this).apply {
-                text = label; isAllCaps = false
-                minHeight = (48 * d).toInt()
-                setOnClickListener { dismiss(); act() }
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (4 * d).toInt() })
-        }
-
-        section(box, getString(R.string.std_section_screen))
-        // FPS: só taxas que o aparelho reporta
-        val offered = offeredRates()
-        var rateChoice = prefs.getInt("refreshRate", 0)
-        if (offered.size >= 2) {
-            box.addView(TextView(this).apply {
-                text = getString(R.string.std_refresh_rate)
-                setPadding(0, (6 * d).toInt(), 0, 0)
-            })
-            val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-            val options = listOf(0) + offered
-            val ids = options.associateWith { View.generateViewId() }
-            for ((rate, id) in ids) {
-                group.addView(RadioButton(this).apply {
-                    this.id = id
-                    text = if (rate == 0) getString(R.string.std_refresh_auto) else "$rate Hz"
-                    minHeight = (48 * d).toInt()
-                })
-            }
-            group.check(ids[rateChoice] ?: ids.getValue(0))
-            group.setOnCheckedChangeListener { _, checked ->
-                rateChoice = ids.entries.firstOrNull { it.value == checked }?.key ?: 0
-            }
-            box.addView(group)
-        } else {
-            note("Este aparelho oferece uma taxa de tela só (${offered.firstOrNull() ?: 60} Hz) — nada a escolher aqui.")
-        }
-        val economyBox = check(getString(R.string.std_economy), "economyMode", false)
-        val dynamicBox = check(getString(R.string.std_dynamic_theme), "dynamicTheme", true)
-        val glassBox = check(getString(R.string.std_liquid_glass), "liquidGlass", true)
-        note("Vidro nos cartões flutuantes sobre a cena/vídeo. No modo economia ele desliga sozinho e os cartões voltam ao grafite.")
-        val startRoadBox = check(getString(R.string.std_start_road), "startRoad", true)
-        note("Desligado, o app abre no vídeo grande e a Estrada fica no botão da barra de baixo.")
-        if (Build.VERSION.SDK_INT < 31) note("Tema dinâmico precisa de Android 12 ou mais novo.")
-        val privacyBox = check(getString(R.string.std_screen_privacy), "screenPrivacy", false)
-        val vibrateBox = check(getString(R.string.std_vibrate), "vibrateButtons", true)
-        val nightBox = check(getString(R.string.std_night_dim), "nightDim", true)
-        val autoRoadBox = check(getString(R.string.std_auto_road), "autoRoad", true)
-        val autoUpdateBox = check(getString(R.string.std_auto_update), "autoUpdateCheck", true)
-
-        section(box, getString(R.string.std_section_security))
-        val biometricBox = check(getString(R.string.std_biometric), "biometricLock", false)
-        note("Desligada por padrão. Se o aparelho não tiver biometria nem senha, a trava não é aplicada.")
-
-        section(box, getString(R.string.std_section_language))
-        var languageChoice = prefs.getString("language", "system") ?: "system"
-        val langOptions = listOf(
-            "system" to getString(R.string.std_language_system),
-            "pt-BR" to "Português",
-            "en" to "English (partial)",
-        )
-        val langGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val langIds = langOptions.associate { it.first to View.generateViewId() }
-        for ((code, label) in langOptions) {
-            langGroup.addView(RadioButton(this).apply {
-                id = langIds.getValue(code); text = label; minHeight = (48 * d).toInt()
-            })
-        }
-        langGroup.check(langIds[languageChoice] ?: langIds.getValue("system"))
-        langGroup.setOnCheckedChangeListener { _, checked ->
-            languageChoice = langIds.entries.firstOrNull { it.value == checked }?.key ?: "system"
-        }
-        box.addView(langGroup)
-        note(getString(R.string.std_language_note))
-
-        section(box, getString(R.string.std_section_backup))
-        note(getString(R.string.std_backup_note))
-        action(getString(R.string.std_backup_export)) { exportBackup() }
-        action(getString(R.string.std_backup_import)) { importBackup() }
-
-        section(box, getString(R.string.std_section_help))
-        action("Buscar nos ajustes…") { showSettingsSearch() }
-        action("Novidades desta versão") {
-            showTextDialog(StandardTexts.WHATS_NEW_TITLE, StandardTexts.WHATS_NEW)
-        }
-        action("Permissões explicadas") { showPermissionsExplained() }
-        action("Privacidade") { showTextDialog(StandardTexts.PRIVACY_TITLE, StandardTexts.PRIVACY) }
-        action("Agradecimentos") { showTextDialog(StandardTexts.CREDITS_TITLE, StandardTexts.CREDITS) }
-        action("Rever a introdução") { showOnboarding(0) }
-        action("Enviar feedback") { showFeedback() }
-        action("Compartilhar o app") { shareApp() }
-
-        return {
-            val languageChanged = languageChoice != (prefs.getString("language", "system") ?: "system")
-            prefs.edit()
-                .putInt("refreshRate", rateChoice)
-                .putBoolean("economyMode", economyBox.isChecked)
-                .putBoolean("dynamicTheme", dynamicBox.isChecked)
-                .putBoolean("liquidGlass", glassBox.isChecked)
-                .putBoolean("startRoad", startRoadBox.isChecked)
-                .putBoolean("screenPrivacy", privacyBox.isChecked)
-                .putBoolean("vibrateButtons", vibrateBox.isChecked)
-                .putBoolean("nightDim", nightBox.isChecked)
-                .putBoolean("autoRoad", autoRoadBox.isChecked)
-                .putBoolean("autoUpdateCheck", autoUpdateBox.isChecked)
-                .putBoolean("biometricLock", biometricBox.isChecked)
-                .putString("language", languageChoice)
-                .apply()
-            applyScreenPrivacy()
-            applyLiquidGlass()
-            dynamicAccent = dynamicAccentColor()
-            applyRefreshRate()
-            applyNightDim()
-            if (biometricBox.isChecked) biometricUnlocked = true // não trava quem acabou de ligar
-            if (languageChanged) {
-                AppCompatDelegate.setApplicationLocales(
-                    if (languageChoice == "system") LocaleListCompat.getEmptyLocaleList()
-                    else LocaleListCompat.forLanguageTags(languageChoice)
-                )
-            }
+            "com.dashlive.app.OPEN_SETTINGS" -> settings.show()
         }
     }
 
@@ -2467,13 +1416,7 @@ class MainActivity : AppCompatActivity() {
         private val REAR = Any()
         private const val HEADUNIT_PKG = "com.andrerinas.headunitrevived"
         private const val REQ_LOCATION = 42
-        private const val REQ_BT = 43
         private const val REQ_CAMERA = 44
-        private const val REQ_BACKUP_EXPORT = 45
-        private const val REQ_BACKUP_IMPORT = 46
-        /** Transparência de uma luz do painel apagada. */
-        private const val LIGHT_OFF = 0.15f
-
         /** Todos os caminhos de vídeo que o app oficial da 70mai conhece. */
         private val SOURCES = listOf(
             "Canal 12 (principal)" to "/livestream/12",
