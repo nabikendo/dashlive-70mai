@@ -52,25 +52,25 @@ internal class InfoDialogs(
             .show()
     }
 
-    /** Primeira abertura: introdução pulável. Versão nova: novidades uma vez. */
+    /**
+     * Primeira abertura: introdução pulável. Versão nova: novidades uma vez. Só contam como vistas quando a pessoa
+     * as fecha: o Android pode recriar a tela antes disso (troca de tema, de idioma ou do tamanho da letra).
+     */
     fun onboardingOrNews() {
-        if (!prefs.getBoolean("onboardingSeen", false)) {
-            prefs.edit().putBoolean("onboardingSeen", true).putString("lastSeenVersion", BuildConfig.VERSION_NAME).apply()
-            onboarding(0)
-        } else if (prefs.getString("lastSeenVersion", "") != BuildConfig.VERSION_NAME) {
-            prefs.edit().putString("lastSeenVersion", BuildConfig.VERSION_NAME).apply()
-            news()
-        }
+        val seen = { prefs.edit().putBoolean("onboardingSeen", true).putString("lastSeenVersion", BuildConfig.VERSION_NAME).apply() }
+        if (!prefs.getBoolean("onboardingSeen", false)) onboarding(onEnd = seen)
+        else if (prefs.getString("lastSeenVersion", "") != BuildConfig.VERSION_NAME) show(StandardTexts.WHATS_NEW_TITLE, StandardTexts.WHATS_NEW, seen)
     }
 
-    fun onboarding(page: Int = 0) {
+    fun onboarding(page: Int = 0, onEnd: () -> Unit = {}) {
         val (title, body) = StandardTexts.ONBOARDING[page]
         val last = page == StandardTexts.ONBOARDING.lastIndex
         AlertDialog.Builder(a)
             .setTitle(title)
             .setMessage(body)
-            .setPositiveButton(if (last) "Começar" else "Próximo") { _, _ -> if (!last) onboarding(page + 1) }
-            .apply { if (!last) setNegativeButton("Pular", null) }
+            .setPositiveButton(if (last) "Começar" else "Próximo") { _, _ -> if (last) onEnd() else onboarding(page + 1, onEnd) }
+            .apply { if (!last) setNegativeButton("Pular") { _, _ -> onEnd() } }
+            .setOnCancelListener { onEnd() }
             .show()
     }
 
@@ -92,8 +92,9 @@ internal class InfoDialogs(
         })
     }
 
-    fun show(title: String, body: String) {
-        AlertDialog.Builder(a).setTitle(title).setView(textView(body, 15f)).setPositiveButton("Fechar", null).show()
+    fun show(title: String, body: String, onClose: () -> Unit = {}) {
+        AlertDialog.Builder(a).setTitle(title).setView(textView(body, 15f)).setPositiveButton("Fechar", null)
+            .setOnDismissListener { onClose() }.show()
     }
 
     /** Texto que rola e pode ser selecionado. */

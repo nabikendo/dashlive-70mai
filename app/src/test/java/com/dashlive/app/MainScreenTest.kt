@@ -6,6 +6,8 @@ import android.view.ViewGroup
 import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +52,34 @@ class MainScreenTest {
     @Test @Config(qualifiers = "pt-rBR-w640dp-h800dp-288dpi") fun barraCabeNaMetadeDoTablet() = barFits()
     @Test @Config(qualifiers = "pt-rBR-w960dp-h600dp-land-240dpi") fun barraCabeNoTabletPequeno() = barFits()
     @Test @Config(qualifiers = "pt-rBR-w411dp-h384dp-450dpi") fun barraCabeNaMetadeDoCelular() = barFits()
+
+    /** As boas-vindas e as novidades só contam como vistas quando a pessoa as fecha: a tela pode ser recriada antes. */
+    private fun voltaAteFechar(title: String, prefs: Map<String, Any>, close: (MainScreen) -> Unit) {
+        val s = MainScreen(prefs = prefs)
+        val first = s.dialog
+        s.item<TextView>(title)
+        s.controller.recreate(); s.advance(300)
+        assertNotSame("sumiu quando a tela foi recriada", first, s.dialog)
+        s.item<TextView>(title)
+        close(s)
+        s.controller.recreate(); s.advance(300)
+        assertNull("voltou depois de fechada", s.dialog)
+        s.close()
+    }
+
+    @Test fun boasVindasPuladas() =
+        voltaAteFechar(StandardTexts.ONBOARDING[0].first, mapOf("onboardingSeen" to false, "lastSeenVersion" to "")) { it.press(AlertDialog.BUTTON_NEGATIVE) }
+
+    @Test fun boasVindasFechadasComVoltar() =
+        voltaAteFechar(StandardTexts.ONBOARDING[0].first, mapOf("onboardingSeen" to false, "lastSeenVersion" to "")) { it.dialog!!.cancel(); it.advance(100) }
+
+    @Test fun boasVindasAteOFim() =
+        voltaAteFechar(StandardTexts.ONBOARDING[0].first, mapOf("onboardingSeen" to false, "lastSeenVersion" to "")) { s ->
+            for ((title, _) in StandardTexts.ONBOARDING) { s.item<TextView>(title); s.press(AlertDialog.BUTTON_POSITIVE) }
+        }
+
+    @Test fun novidadesUmaVez() =
+        voltaAteFechar(StandardTexts.WHATS_NEW_TITLE, mapOf("lastSeenVersion" to "1.0.0")) { it.press(AlertDialog.BUTTON_POSITIVE) }
 
     @Test fun trocaEntreEstradaEVideo() {
         val s = MainScreen()
