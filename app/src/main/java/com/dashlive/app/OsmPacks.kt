@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   o aparelho está (posição do GPS → nome e limites do município).
  * - As ruas vêm do Overpass em pedaços de [STEP]° (~5 km), limitados a [RADIUS_M] em volta do centro
  *   (municípios grandes: o resto é zona rural). Cada pedaço baixado fica guardado: se o servidor cair
- *   no meio, "Continuar" retoma de onde parou. No fim junta tudo em `<id>.json` (+ `<id>.meta.json`).
+ *   no meio, "Continuar" retoma de onde parou ([PackStore]).
  * - Ficam em `filesDir/osm_pack` (não somem com "limpar cache"). A posição/região vai para o
  *   Nominatim e o Overpass (servidores públicos do OpenStreetMap).
  */
@@ -34,7 +34,7 @@ object OsmPacks {
     @Volatile private var loaded: OsmPack? = null
     @Volatile private var infos: List<OsmPack.Info>? = null
 
-    private fun dir(ctx: Context) = File(ctx.filesDir, "osm_pack").apply { mkdirs() }
+    private fun store(ctx: Context) = PackStore(File(ctx.filesDir, "osm_pack").apply { mkdirs() })
 
     /** Número da relação a partir de um link do openstreetmap.org, "R336809" ou só o número. */
     fun relationId(text: String): Long? {
@@ -82,19 +82,14 @@ object OsmPacks {
         return regionFrom(o)
     }
 
-    fun list(ctx: Context): List<OsmPack.Info> {
-        infos?.let { return it }
-        val l = dir(ctx).listFiles { f -> f.name.endsWith(".meta.json") }.orEmpty()
-            .mapNotNull { runCatching { OsmPack.Info.fromJson(it.readText()) }.getOrNull() }
-            .sortedBy { it.name }
-        infos = l
-        return l
-    }
+    fun list(ctx: Context): List<OsmPack.Info> = infos ?: store(ctx).list().also { infos = it }
 
-    fun delete(ctx: Context, id: String) {
-        val d = dir(ctx)
-        File(d, "$id.json").delete(); File(d, "$id.meta.json").delete()
-        File(d, "$id.parts").deleteRecursively()
+    /** O download desta região que parou no meio (a primeira vez, ou uma atualização). */
+    internal fun half(ctx: Context, id: String): OsmPack.Info? = store(ctx).half(id)
+
+    fun delete(ctx: Context, id: String) { store(ctx).delete(id); forget(id) }
+
+    private fun forget(id: String) {
         if (loaded?.info?.id == id) loaded = null
         infos = null
     }
@@ -103,59 +98,26 @@ object OsmPacks {
     fun find(ctx: Context, lat: Double, lon: Double): OsmPack? {
         loaded?.let { if (it.info.covers(lat, lon)) return it }
         val info = list(ctx).firstOrNull { it.covers(lat, lon) } ?: return null
-        val f = File(dir(ctx), "${info.id}.json")
-        if (!f.exists()) return null
         val t0 = System.currentTimeMillis()
-        val p = OsmPack.parse(f.readText(), info)
+        val p = store(ctx).read(info) ?: return null
         Log.i("DashLive", "pacote ${info.name}: ${p.wayCount} ruas lidas em ${System.currentTimeMillis() - t0} ms")
         loaded = p
         return p
     }
 
-    /**
-     * Baixa (ou continua) a região. [progress] recebe (pedaços prontos, total, texto); [cancel] para
-     * no fim do pedaço atual. Mesmo incompleto, o que veio fica salvo e usável.
-     */
+    /** Baixa (ou continua) [plan] dos servidores do OpenStreetMap; o resto é com o [PackStore.download]. */
     fun download(
-        ctx: Context, cm: ConnectivityManager, r: Region,
+        ctx: Context, cm: ConnectivityManager, plan: OsmPack.Info,
         cancel: AtomicBoolean, progress: (Int, Int, String) -> Unit,
     ): OsmPack.Info {
-        val box = OsmPack.clip(r.s, r.w, r.n, r.e, r.lat, r.lon, RADIUS_M)
-        val chunks = OsmPack.chunks(box[0], box[1], box[2], box[3], STEP)
-        val parts = File(dir(ctx), "${r.id}.parts").apply { mkdirs() }
         val net = Updater.internetNetwork(cm) ?: throw Updater.NoInternet()
-        var done = chunks.indices.count { File(parts, "$it.json").exists() }
-        var failed: Exception? = null
-        for ((i, c) in chunks.withIndex()) {
-            val f = File(parts, "$i.json")
-            if (f.exists()) continue
-            if (cancel.get()) break
-            progress(done, chunks.size, "Baixando ${r.name}: pedaço ${done + 1} de ${chunks.size}…")
-            try {
-                val json = OsmClient.overpass(net, OsmMap.queryBox(c[0], c[1], c[2], c[3]), 120_000, tries = 3)
-                f.writeText(json)
-                done++
-            } catch (e: Exception) {
-                failed = e
-                Log.w("DashLive", "pacote ${r.name}: pedaço $i falhou: ${e.message}")
-                break // servidor fora: salva o que tem e deixa continuar depois
-            }
+        try {
+            return store(ctx).download(
+                plan, fetch = { (s, w, n, e) -> OsmClient.overpass(net, OsmMap.queryBox(s, w, n, e), 120_000, tries = 3) },
+                cancel = cancel::get, progress = progress,
+            )
+        } finally {
+            forget(plan.id)
         }
-        progress(done, chunks.size, "Juntando o mapa…")
-        val jsons = chunks.indices.mapNotNull { File(parts, "$it.json").takeIf { f -> f.exists() }?.readText() }
-        if (jsons.isEmpty()) throw failed ?: IOException("nada baixado")
-        val (merged, ways) = OsmPack.merge(jsons)
-        val out = File(dir(ctx), "${r.id}.json")
-        out.writeText(merged)
-        val info = OsmPack.Info(r.id, r.name, box[0], box[1], box[2], box[3], ways, out.length(),
-            System.currentTimeMillis(), chunks.size, done)
-        File(dir(ctx), "${r.id}.meta.json").writeText(info.toJson())
-        if (info.complete) parts.deleteRecursively()
-        infos = null
-        if (loaded?.info?.id == r.id) loaded = null
-        if (failed != null && !info.complete) {
-            throw IOException("Servidor de mapa fora do ar: ${done} de ${chunks.size} pedaços salvos. Toque em Continuar mais tarde.")
-        }
-        return info
     }
 }

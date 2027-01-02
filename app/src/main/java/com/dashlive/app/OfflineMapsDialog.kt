@@ -34,7 +34,12 @@ class OfflineMapsDialog(
         val fmt = SimpleDateFormat("dd/MM/yyyy", Locale("pt", "BR"))
         val items = packs.map { p ->
             val mb = "%.1f MB".format(p.bytes / 1_048_576.0)
-            val st = if (p.complete) "" else " • incompleto (${p.chunksDone}/${p.chunks})"
+            val half = OsmPacks.half(a, p.id)
+            val st = when {
+                half == null -> ""
+                p.complete -> " • atualização parada (${half.chunksDone} de ${half.chunks})"
+                else -> " • incompleto (${half.chunksDone} de ${half.chunks})"
+            }
             "${p.name} — ${"%,d".format(p.ways).replace(',', '.')} ruas • $mb • ${fmt.format(Date(p.savedAt))}$st"
         }
         val b = AlertDialog.Builder(a)
@@ -55,27 +60,29 @@ class OfflineMapsDialog(
     }
 
     private fun packMenu(p: OsmPack.Info) {
-        val opts = ArrayList<Pair<String, () -> Unit>>()
-        if (!p.complete) opts += "Continuar o download" to {
-            download { OsmPacks.Region(p.id, p.name, (p.s + p.n) / 2, (p.w + p.e) / 2, p.s, p.w, p.n, p.e) }
-        }
-        opts += "Atualizar (baixar de novo)" to { redownload(p) }
-        opts += "Apagar" to {
-            AlertDialog.Builder(a).setMessage("Apagar o mapa de ${p.name}?")
-                .setPositiveButton("Apagar") { _, _ -> OsmPacks.delete(a, p.id); onChanged(); show() }
-                .setNegativeButton("Cancelar", null).show()
-        }
+        val half = OsmPacks.half(a, p.id)
+        val opts = listOf<Pair<String, () -> Unit>>(
+            when {
+                half == null -> "Atualizar" to { update(p) }
+                p.complete -> "Continuar a atualização" to { download { half } }
+                else -> "Continuar o download" to { download { half } }
+            },
+            "Apagar" to {
+                AlertDialog.Builder(a).setMessage("Apagar o mapa de ${p.name}?")
+                    .setPositiveButton("Apagar") { _, _ -> OsmPacks.delete(a, p.id); onChanged(); show() }
+                    .setNegativeButton("Cancelar", null).show()
+            },
+        )
         AlertDialog.Builder(a).setTitle(p.name)
             .setItems(opts.map { it.first }.toTypedArray()) { _, i -> opts[i].second() }
             .setNegativeButton("Voltar") { _, _ -> show() }
             .show()
     }
 
-    private fun redownload(p: OsmPack.Info) {
+    /** O mapa guardado continua valendo até o novo chegar inteiro. Os limites da cidade podem ter mudado. */
+    private fun update(p: OsmPack.Info) {
         val rel = OsmPacks.relationId(p.id)
-        OsmPacks.delete(a, p.id)
-        if (rel != null) download { OsmPacks.lookupRelation(cm, rel) }
-        else download { OsmPacks.Region(p.id, p.name, (p.s + p.n) / 2, (p.w + p.e) / 2, p.s, p.w, p.n, p.e) }
+        download { if (rel != null) PackStore.plan(OsmPacks.lookupRelation(cm, rel)) else p.copy(savedAt = System.currentTimeMillis()) }
     }
 
     private fun downloadHere() {
@@ -87,7 +94,7 @@ class OfflineMapsDialog(
             ).setPositiveButton("OK", null).show()
             return
         }
-        download { OsmPacks.cityAt(cm, pos.first, pos.second) }
+        download { PackStore.plan(OsmPacks.cityAt(cm, pos.first, pos.second)) }
     }
 
     private fun askLink() {
@@ -107,13 +114,14 @@ class OfflineMapsDialog(
                 if (id == null) {
                     AlertDialog.Builder(a).setMessage("Não achei o número da região nesse link.")
                         .setPositiveButton("OK") { _, _ -> askLink() }.show()
-                } else download { OsmPacks.lookupRelation(cm, id) }
+                } else download { PackStore.plan(OsmPacks.lookupRelation(cm, id)) }
             }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
-    private fun download(region: () -> OsmPacks.Region) {
+    /** [plan] roda fora da tela: pode precisar perguntar a região ao servidor. */
+    private fun download(plan: () -> OsmPack.Info) {
         val cancel = AtomicBoolean(false)
         val text = TextView(a).apply { text = "Procurando a região…"; textSize = 16f }
         val bar = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
@@ -128,8 +136,7 @@ class OfflineMapsDialog(
             .show()
         Thread {
             val result = runCatching {
-                val r = region()
-                OsmPacks.download(a, cm, r, cancel) { done, total, msg ->
+                OsmPacks.download(a, cm, plan(), cancel) { done, total, msg ->
                     a.runOnUiThread {
                         text.text = msg
                         bar.isIndeterminate = false
@@ -142,14 +149,18 @@ class OfflineMapsDialog(
                 onChanged()
                 result.onSuccess { info ->
                     val mb = "%.1f MB".format(info.bytes / 1_048_576.0)
-                    AlertDialog.Builder(a).setTitle("Mapa guardado")
+                    val half = OsmPacks.half(a, info.id)
+                    AlertDialog.Builder(a).setTitle(if (half == null) "Mapa guardado" else "Download parado")
                         .setMessage(
-                            if (info.complete) "${info.name}: ${info.ways} ruas, $mb. A Estrada usa este mapa sem internet."
-                            else "${info.name}: ${info.chunksDone} de ${info.chunks} pedaços ($mb). Toque no mapa para continuar depois."
+                            when {
+                                half == null -> "${info.name}: ${info.ways} ruas, $mb. A Estrada usa este mapa sem internet."
+                                info.complete -> "${info.name}: ${half.chunksDone} de ${half.chunks} pedaços da atualização. O mapa que você tem continua valendo; toque nele para continuar depois."
+                                else -> "${info.name}: ${half.chunksDone} de ${half.chunks} pedaços ($mb). Toque no mapa para continuar depois."
+                            }
                         )
                         .setPositiveButton("OK") { _, _ -> show() }.show()
                 }.onFailure { e ->
-                    if (e is Updater.NoInternet) noInternet { download(region) }
+                    if (e is Updater.NoInternet) noInternet { download(plan) }
                     else AlertDialog.Builder(a).setTitle("Não deu para baixar")
                         .setMessage(e.message ?: e.javaClass.simpleName)
                         .setPositiveButton("OK") { _, _ -> show() }.show()
