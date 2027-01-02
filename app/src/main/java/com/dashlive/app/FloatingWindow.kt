@@ -48,9 +48,8 @@ internal class FloatingWindow(
     /** Onde a janela está e o tamanho da tela de agora. */
     internal var place: () -> Pair<Rect, Rect> = ::where
     private val look = Runnable(::checkPlace)
-    private var looks = 0
-    /** Um milésimo a mais na proporção: 0 ou 1. */
-    private var nudge = 0
+    /** A proporção pedida está um pouco diferente da do vídeo (ver [checkPlace]). */
+    private var nudged = false
     private var hint = Rect()
 
     init {
@@ -67,39 +66,30 @@ internal class FloatingWindow(
     fun onChanged(on: Boolean) {
         if (on && !listening) {
             ContextCompat.registerReceiver(a, saver, IntentFilter(SAVE), ContextCompat.RECEIVER_NOT_EXPORTED)
-            looks = 0
-            handler.postDelayed(look, LOOK_MS)
+            LOOKS_MS.forEach { handler.postDelayed(look, it) }
         }
         if (!on && listening) {
             a.unregisterReceiver(saver)
             handler.removeCallbacks(look)
-            nudge = 0
+            nudged = false
         }
         listening = on
     }
 
     /**
-     * Confere onde a janela foi parar: o Android ainda a move um pouco depois de avisar que ela abriu.
+     * Traz de volta a janela que o Android 17 abriu fora da tela, onde ninguém a alcança.
      *
-     * O app fica sempre deitado. No Android 17, se atrás dele há uma tela transparente que fica em pé, a tela gira no
-     * meio da abertura e a janela vai para o lugar que teria na tela deitada: fora da tela, onde ninguém a alcança.
-     * O Android refaz a conta quando a proporção muda (um milésimo não se vê), mas aí a deixa encostada na borda, com
-     * um pedaço à vista, e só o toque da pessoa a solta.
+     * O app fica sempre deitado. Se atrás dele há uma tela transparente que fica em pé, a tela gira no meio da abertura
+     * e a janela vai para o lugar que teria na tela deitada. O Android só refaz a conta quando a proporção muda mais de
+     * 0,05, então o app pede uma um pouco diferente.
      */
     private fun checkPlace() {
         if (!a.isInPictureInPictureMode) return
         val (window, screen) = place()
-        val out = hidden(window, screen)
-        if (out > 0.5f) Log.i("DashLive", "janela com ${(out * 100).toInt()}% fora da tela: $window em $screen")
-        if (++looks == LOOKS) {
-            if (out > 0.5f) toast("A janela ficou encostada na borda da tela. Toque nela para puxar.")
-            return
-        }
-        if (out > 0.95f) {
-            nudge = 1 - nudge
-            runCatching { a.setPictureInPictureParams(params()) }
-        }
-        handler.postDelayed(look, LOOK_MS)
+        if (hidden(window, screen) < 0.5f) return
+        nudged = !nudged
+        Log.i("DashLive", "janela fora da tela ($window em $screen): trazendo de volta")
+        runCatching { a.setPictureInPictureParams(params()) }
     }
 
     private fun where(): Pair<Rect, Rect> {
@@ -120,12 +110,11 @@ internal class FloatingWindow(
 
     private fun params(): PictureInPictureParams {
         val (w, h) = size().takeIf { it.first > 0 && it.second > 0 } ?: (16 to 9)
-        // o Android só aceita proporções entre 1:2,39 e 2,39:1
-        val ratio = (w.toFloat() / h).coerceIn(0.42f, 2.38f)
+        val ratio = ratio(w, h, nudged)
         // já na janela, vale o pedaço da tela inteira de onde ela saiu: é para lá que ela volta
         if (!a.isInPictureInPictureMode) hint = videoArea(ratio)
         return PictureInPictureParams.Builder()
-            .setAspectRatio(Rational((ratio * 1000).toInt() + nudge, 1000))
+            .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
             .setSourceRectHint(hint)
             .setActions(listOf(saveAction()))
             .apply { if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(live && prefs.getBoolean(ON_LEAVE, false)) }
@@ -151,8 +140,14 @@ internal class FloatingWindow(
         /** Ajuste: abrir a janela sozinha ao sair do app (Android 12+). */
         const val ON_LEAVE = "pipOnLeave"
         private const val SAVE = "com.dashlive.app.SAVE_CLIP"
-        private const val LOOK_MS = 800L
-        private const val LOOKS = 3
+        /** Quando conferir o lugar da janela: o Android ainda a move um pouco depois de avisar que ela abriu. */
+        private val LOOKS_MS = longArrayOf(600, 1500, 3000)
+
+        /** A proporção da janela. O Android só aceita entre 1:2,39 e 2,39:1. */
+        internal fun ratio(w: Int, h: Int, nudged: Boolean): Float {
+            val ratio = (w.toFloat() / h).coerceIn(0.42f, 2.38f)
+            return if (!nudged) ratio else if (ratio < 1f) ratio + 0.06f else ratio - 0.06f
+        }
 
         /** Quanto da janela ninguém vê: 0 = está toda na tela, 1 = está toda fora. */
         internal fun hidden(window: Rect, screen: Rect): Float {

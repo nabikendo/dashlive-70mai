@@ -22,8 +22,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
+import kotlin.math.abs
 
 /** A câmera numa janela pequena por cima de outro app: o que some, o que continua e a volta. */
 @RunWith(RobolectricTestRunner::class)
@@ -198,50 +198,45 @@ class FloatingWindowTest {
     // ---- no Android 17 a janela pode abrir fora da tela (medidas de um celular emulado, 540×1170)
 
     private val outside = Rect(871, 980, 1148, 1136) to Rect(0, 0, 540, 1170)
-    /** Encostada na borda pelo Android: só uma tira aparece. */
+    /** Encostada na borda: só uma tira aparece. */
     private val tucked = Rect(495, 984, 785, 1148) to Rect(0, 0, 540, 1170)
     private val inside = Rect(248, 996, 518, 1148) to Rect(0, 0, 540, 1170)
-    private val MainScreen.ratio: Rational get() = params!!.aspectRatio!!
-    private val Rational.more get() = Rational(1778, 1000).also { assertEquals(Rational(1777, 1000), this) }
+    private val MainScreen.ratio: Float get() = params!!.aspectRatio!!.toFloat()
 
     /** A janela aberta, com a proporção que o app pediu. */
-    private fun MainScreen.open(place: Pair<Rect, Rect>): Rational {
+    private fun MainScreen.open(place: Pair<Rect, Rect>): Float {
         tap(R.id.btnFloat)
         val asked = ratio
         activity.floating.place = { place }
-        ShadowToast.reset()
         toWindow()
         return asked
     }
 
-    @Test fun janelaForaDaTelaVaiParaABordaEOAppDizOQueFazer() {
+    @Test fun janelaForaDaTelaVolta() {
         val s = MainScreen()
         val asked = s.open(outside)
         val hint = ReflectionHelpers.callInstanceMethod<Rect>(s.params!!, "getSourceRectHint")
-        s.advance(800)
-        // um milésimo a mais faz o Android refazer a conta do lugar; o resto do pedido é o mesmo
-        assertEquals(asked.more, s.ratio)
+        s.advance(600)
+        val changed = s.ratio
+        assertTrue("o Android 17 ignora mudança de até 0,05: $asked → $changed", abs(changed - asked) > 0.05f)
+        // o resto do pedido é o mesmo
         assertEquals("Salvar 30 s", s.params!!.actions.single().title)
         assertEquals(hint, ReflectionHelpers.callInstanceMethod<Rect>(s.params!!, "getSourceRectHint"))
-        s.activity.floating.place = { tucked }
+        s.activity.floating.place = { inside }
         s.advance(5000)
-        assertEquals("na borda já dá para tocar nela", asked.more, s.ratio)
-        assertEquals("A janela ficou encostada na borda da tela. Toque nela para puxar.", ShadowToast.getTextOfLatestToast())
-        assertEquals(1, ShadowToast.shownToastCount())
+        assertEquals("já voltou: fica como está", changed, s.ratio, 0f)
         s.toFull()
-        assertEquals("a próxima janela começa do zero", asked, s.open(tucked))
-        s.advance(5000)
-        assertEquals("e o recado vem de novo", 1, ShadowToast.shownToastCount())
+        assertEquals("a próxima janela começa do zero", asked, s.open(inside), 0f)
         s.close()
     }
 
     @Test fun tentaDeNovoSeElaContinuarFora() {
         val s = MainScreen()
-        val asked = s.open(outside)
-        val seen = mutableListOf(s.ratio)
+        val seen = mutableListOf(s.open(outside))
         repeat(60) { s.advance(100); if (s.ratio != seen.last()) seen += s.ratio }
-        // sempre com uma proporção diferente da anterior (a igual o Android ignora), e para
-        assertEquals(listOf(asked, asked.more, asked), seen)
+        // três tentativas, cada uma com uma mudança que o Android não ignora, e para
+        assertEquals(4, seen.size)
+        seen.zipWithNext { a, b -> assertTrue("$a → $b", abs(a - b) > 0.05f) }
         s.close()
     }
 
@@ -252,26 +247,30 @@ class FloatingWindowTest {
         // mais tarde a pessoa a encosta na borda: é onde ela quer
         s.activity.floating.place = { tucked }
         s.advance(60_000)
-        assertEquals(asked, s.ratio)
-        assertEquals(0, ShadowToast.shownToastCount())
+        assertEquals(asked, s.ratio, 0f)
         s.close()
     }
 
     @Test fun fecharEReabrirEmSeguidaRecomecaAConta() {
         val s = MainScreen()
-        s.open(tucked)
-        s.advance(1000)
+        s.open(inside)
+        s.advance(700)
         s.toFull()
         s.advance(100)
         val asked = s.open(outside)
-        s.advance(500)  // abrir já levou 200 ms
-        assertEquals("sobrou uma conferência da janela anterior", asked, s.ratio)
+        s.advance(300)  // abrir já levou 200 ms
+        assertEquals("sobrou uma conferência da janela anterior", asked, s.ratio, 0f)
         s.advance(200)
-        assertEquals(asked.more, s.ratio)
-        s.toFull()
-        s.advance(5000)
-        assertEquals(0, ShadowToast.shownToastCount())
+        assertTrue(abs(s.ratio - asked) > 0.05f)
         s.close()
+    }
+
+    @Test fun proporcaoFicaNoQueOAndroidAceita() {
+        for ((w, h) in listOf(640 to 360, 360 to 640, 500 to 500, 3000 to 1000, 1000 to 3000)) {
+            val (normal, other) = FloatingWindow.ratio(w, h, false) to FloatingWindow.ratio(w, h, true)
+            for (r in listOf(normal, other)) assertTrue("$w×$h: $r", r > 1 / 2.39f && r < 2.39f)
+            assertTrue("$w×$h: $normal → $other", abs(normal - other) > 0.055f)
+        }
     }
 
     @Test fun quantoDaJanelaFicaEscondido() {

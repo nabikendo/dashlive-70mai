@@ -55,11 +55,24 @@ jobs:
       matrix:
         # a cena 3D é desenhada sem placa de vídeo: tela menor e mais de um desenhista, para o emulador aguentar
         include:
+          - { aparelho: tablet, parte: estrada, video: swangle, tela: 960x600, dpi: 120 }
+          - { aparelho: tablet, parte: estrada, video: lavapipe, tela: 960x600, dpi: 120 }
+          - { aparelho: celular, parte: estrada, video: swangle, tela: 360x780, dpi: 150 }
+          - { aparelho: tablet, parte: video, video: lavapipe, tela: 1280x800, dpi: 160 }
+          - { aparelho: celular, parte: video, video: swangle, tela: 540x1170, dpi: 225 }
+          - { aparelho: tablet, parte: ajustes, video: swangle, tela: 1280x800, dpi: 160 }
+          - { aparelho: celular, parte: ajustes, video: lavapipe, tela: 540x1170, dpi: 225 }
+          - { aparelho: tablet, parte: toques, video: lavapipe, tela: 960x600, dpi: 120 }
+          - { aparelho: celular, parte: toques, video: swangle, tela: 360x780, dpi: 150 }
+          - { aparelho: celular, parte: janela, video: swangle, tela: 540x1170, dpi: 225, android: android-31 }
+          - { aparelho: celular, parte: janela, video: swangle, tela: 540x1170, dpi: 225, android: android-33 }
+          - { aparelho: celular, parte: janela, video: swangle, tela: 540x1170, dpi: 225, android: android-34 }
+          - { aparelho: celular, parte: janela, video: swangle, tela: 540x1170, dpi: 225, android: android-35 }
+          - { aparelho: celular, parte: janela, video: swangle, tela: 540x1170, dpi: 225, android: android-36 }
+          - { aparelho: celular, parte: janela, video: swangle, tela: 540x1170, dpi: 225, android: android-37.0 }
           - { aparelho: celular, parte: defeito, video: swangle, tela: 540x1170, dpi: 225, android: android-37.0 }
           - { aparelho: celular, parte: defeito, video: lavapipe, tela: 540x1170, dpi: 225, android: android-37.0 }
           - { aparelho: celular, parte: defeito, video: swangle, tela: 540x1170, dpi: 225, android: android-36 }
-          - { aparelho: celular, parte: defeito, video: swangle, tela: 540x1170, dpi: 225, android: android-35 }
-          - { aparelho: celular, parte: defeito, video: swangle, tela: 540x1170, dpi: 225, android: android-34 }
     env:
       # os dois aparelhos do Nabi: tablet (Android 14) e celular (Android 17)
       ANDROID: ${{ matrix.android || (matrix.aparelho == 'tablet' && 'android-34' || 'android-37.0') }}
@@ -80,7 +93,13 @@ jobs:
           path: antigos
           run-id: 53335221558
           github-token: ${{ github.token }}
-      - run: mv antigos/rc1.apk antigos/anterior.apk . && .github/emulador/atras.sh atras.apk
+      - name: O app de trás, e as três versões com a mesma chave (para atualizar por cima)
+        run: |
+          mv antigos/rc1.apk antigos/anterior.apk .
+          .github/emulador/atras.sh atras.apk
+          keytool -genkeypair -keystore chave -storepass android -keypass android -alias k -keyalg RSA -keysize 2048 -validity 1000 -dname "CN=Teste"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for v in novo rc1 anterior; do "$BT/apksigner" sign --ks chave --ks-pass pass:android $v.apk; "$BT/apksigner" verify --print-certs $v.apk | grep SHA-256; done
 
       - name: Aceleração, Android e vídeo
         run: |

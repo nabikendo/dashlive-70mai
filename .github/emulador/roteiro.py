@@ -491,15 +491,12 @@ def part_janela():
     alone()
 
 
-def float_(name=None):
+def float_():
     """Abre a janela flutuante. Com a tela sempre mudando, às vezes o Android não diz o que está escrito nela."""
     for _ in range(3):
         if not pinned()[1] and find("btnChannel", 6) and tap("btnChannel") and find("Janela flutuante", 6):
             tap("Janela flutuante")
-            time.sleep(2)
-            if name:
-                shot(name)  # o recado do app aparece 2,4 s depois de abrir
-            time.sleep(3)
+            time.sleep(6)
         if pinned()[1]:
             return True
         sh("input keyevent KEYCODE_BACK")
@@ -511,8 +508,8 @@ def float_(name=None):
 def part_defeito():
     """Atrás do app há uma tela transparente: no Android 17 a tela gira no meio da abertura da janela (ver atras.sh).
 
-    O Android guarda que a janela está encostada na borda até a pessoa tocar nela, mesmo que ela feche. Por isso cada
-    vez termina com esse toque: a seguinte começa do zero.
+    Depois disso o Android passa a encostá-la na borda sempre que a tela gira, até a pessoa tocar nela. O roteiro dá
+    esse toque, como a pessoa faria, e daí em diante ela tem que aparecer inteira.
     """
     print(adb("install", "-r", f"{HERE}/../../atras.apk").strip(), flush=True)
     for apk, when in ((NEW, "com a correção"), (OLD, "antes da correção")):
@@ -537,27 +534,31 @@ def part_defeito():
             if "refeita" in how:
                 sh("am kill teste.atras")
             adb("logcat", "-b", "main", "-c")
-            if not float_(f"{name}_abrindo"):
+            if not float_():
                 check(apk == OLD, f"{step}: abre a janela")
                 continue
             seen = adb("logcat", "-d", "-s", "Atras", "DashLive")
-            print("  o app de trás:", *re.findall(r"Atras\s*: (.*)", seen), "|", *re.findall(r"(janela com .*)", seen), sep="\n    ", flush=True)
+            print("  o app de trás:", *re.findall(r"Atras\s*: (.*)", seen), "|", *re.findall(r"(janela fora.*)", seen), sep="\n    ", flush=True)
             share, box, (w, h) = pinned()
             shot(f"{name}_inicio")
             info = f"{share:.0%} de {box} na tela {w, h}"
-            if apk == OLD:
-                print(" ", step, info, flush=True)
+            if apk == NEW:
+                check(share > 0.95, f"{step}: a janela aparece ao abrir", info)
             else:
-                check(share > 0.1, f"{step}: dá para alcançar a janela", info)
-            if share and share < 0.95:
-                sh(f"input tap {(max(box[0], 0) + min(box[2], w)) // 2} {(box[1] + box[3]) // 2}")
-                time.sleep(3)
-                where(f"{name}_tocada", f"{step}, depois do toque", apk == NEW)
+                print(f"{'aparece' if share > 0.5 else 'NÃO APARECE'} {step}, ao abrir:", info, flush=True)
             sh("am start -a android.intent.action.VIEW_DOWNLOADS")
-            turn(1)
-            where(f"{name}_deitado", f"{step}, outro app deitado", apk == NEW)
-            turn(0)
-            where(f"{name}_em_pe", f"{step}, outro app em pé", apk == NEW)
+            time.sleep(4)  # girar no instante em que outro app abre trava a janela no Android 17 (erro dele)
+            for side, pos in ((1, "deitado"), (0, "em pé")):
+                turn(side)
+                share, box, (w, h) = pinned()
+                if share and share < 0.95:
+                    shot(f"{name}_{pos[:3]}_borda")
+                    print(f"  encostada na borda: {share:.0%} de {box} na tela {w, h}; um toque nela", flush=True)
+                    if apk == NEW:
+                        check(share > 0.1, f"{step}, outro app {pos}: dá para alcançar a janela")
+                    sh(f"input tap {(max(box[0], 0) + min(box[2], w)) // 2} {(box[1] + box[3]) // 2}")
+                    time.sleep(3)
+                where(f"{name}_{pos[:3]}", f"{step}, outro app {pos}", apk == NEW)
             open_app()
             time.sleep(5)
             if apk == NEW:
