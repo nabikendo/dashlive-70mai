@@ -1,7 +1,8 @@
 """Usa o app num Android emulado como uma pessoa usaria, com a A200 de mentira (a200.py).
 
 Uso: roteiro.py <parte> <novo.apk> <antigo.apk> <video.h264> <pasta de saída>
-Partes: estrada (atualização por cima da versão anterior e cena 3D), video, ajustes e toques.
+Partes: estrada (atualização por cima da versão anterior e cena 3D), video, ajustes, toques e janela (a flutuante,
+antes e depois da correção: aí o "antigo" é a 1.15.0-rc.1).
 Termina com erro se algum passo falhar. As fotos de cada tela ficam na pasta de saída.
 """
 import os
@@ -18,6 +19,7 @@ CAM = f"{OUT}/camera.txt"
 os.makedirs(OUT, exist_ok=True)
 failures = []
 slow = 0  # comandos seguidos sem resposta
+anrs = 0  # quantas vezes o Android disse que o app não responde
 
 
 def run(*a, t=45):
@@ -125,9 +127,33 @@ def crashes():
     return log
 
 
+def stuck():
+    """O Android avisou que o app não responde? Toca em "Esperar" e devolve o motivo."""
+    global anrs
+    found = re.findall(r"am_anr\s*: (\[.*" + re.escape(P) + r".*)", adb("logcat", "-b", "events", "-d"))
+    new, anrs = found[anrs:], len(found)
+    if new and find("Wait", 2):
+        tap("Wait")
+    return new
+
+
 def alive(step):
-    bad, pid = crashes(), sh(f"pidof {P}").strip()
-    return check(bool(pid) and not bad, f"{step}: o app segue aberto, sem erro", f"pid {pid}")
+    bad, slow_, pid = crashes(), stuck(), sh(f"pidof {P}").strip()
+    return check(bool(pid) and not bad and not slow_, f"{step}: o app segue aberto, sem erro", f"pid {pid} {slow_ or ''}")
+
+
+def settle():
+    """Espera o Android se arrumar: na primeira vez que liga, ele usa a máquina toda e recria as telas abertas."""
+    def cpu():
+        v = [int(x) for x in sh("head -1 /proc/stat").split()[1:9]]
+        return v[3] + v[4], sum(v)
+    calm, start, a = 0, time.time(), cpu()
+    while calm < 3 and time.time() < start + 180:
+        time.sleep(4)
+        b = cpu()
+        calm = calm + 1 if (b[0] - a[0]) / max(b[1] - a[1], 1) > 0.6 else 0
+        a = b
+    print(f"Android assentado em {time.time() - start:.0f} s" if calm == 3 else "o Android ainda está ocupado", flush=True)
 
 
 def relaunches():
@@ -388,6 +414,95 @@ def part_toques():
     alive("toques ao acaso")
 
 
+def pinned():
+    """Quanto da janela flutuante aparece na tela de agora (None = não há janela), onde ela está e o tamanho da tela."""
+    for c in ("am stack list", "dumpsys activity activities"):
+        if m := re.search(r"mBounds=Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)[^}]*?mWindowingMode=pinned", sh(c)):
+            break
+    w, h = (int(x) for x in re.search(r"cur=(\d+)x(\d+)", sh("dumpsys window displays")).groups())
+    if not m:
+        return None, None, (w, h)
+    l, t, r, b = (int(x) for x in m.groups())
+    seen = max(0, min(r, w) - max(l, 0)) * max(0, min(b, h) - max(t, 0))
+    return seen / max((r - l) * (b - t), 1), (l, t, r, b), (w, h)
+
+
+def where(name, step, must):
+    share, box, screen = pinned()
+    shot(name)
+    info = f"{share:.0%} de {box} na tela {screen}" if box else f"não há janela; tela {screen}"
+    if must:
+        return check(box and share > 0.5, f"{step}: a janela aparece", info)
+    print(f"{'aparece' if box and share > 0.5 else 'NÃO APARECE'} {step}:", info, flush=True)
+
+
+def turn(side):
+    """Gira o aparelho, com o giro automático desligado. None = volta ao automático (o emulador está em pé)."""
+    sh(f"settings put system accelerometer_rotation {int(side is None)}; settings put system user_rotation {side or 0}")
+    time.sleep(6)
+
+
+def part_janela():
+    """O app deitado, a tela inicial em pé e, depois, outro app que gira: a janela precisa ficar à vista."""
+    for apk, when, must in ((OLD, "antes da correção", False), (NEW, "com a correção", True)):
+        sh(f"pm uninstall {P}")
+        if must:
+            install_new()
+        else:
+            print(adb("install", "-g", apk, t=300).strip(), flush=True)
+            open_app()
+            time.sleep(6)
+            tap("Pular")
+        live()
+        for scale in ("1", "0"):
+            for x in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+                sh(f"settings put global {x} {scale}")
+            name, step = f"{'2' if must else '1'}_anim{scale}", f"{when}, {'com' if scale == '1' else 'sem'} animações"
+            turn(None)
+            open_app()
+            time.sleep(4)
+            if find("btnFloat", 1):
+                tap("btnFloat")
+            else:
+                tap("btnChannel")
+                tap("Janela flutuante")
+            time.sleep(6)
+            where(f"{name}_inicio", f"{step}, tela inicial", must)
+            sh("am start -a android.intent.action.VIEW_DOWNLOADS")
+            turn(1)
+            where(f"{name}_deitado", f"{step}, outro app deitado", must)
+            turn(0)
+            where(f"{name}_em_pe", f"{step}, outro app em pé", must)
+            open_app()
+            time.sleep(5)
+            shot(f"{name}_volta")
+            if must:
+                check(pinned()[0] is None and live(5), f"{step}: volta à tela inteira")
+                alive(step)
+            sh("input keyevent KEYCODE_HOME")
+            time.sleep(3)
+        print(*re.findall(r"janela fora da tela.*", adb("logcat", "-d", "-s", "DashLive")), sep="\n", flush=True)
+        adb("logcat", "-b", "main", "-c")
+    # abrir sozinha ao sair do app
+    turn(None)
+    open_app()
+    time.sleep(3)
+    tap("btnSettings")
+    if scroll_to("deixar a câmera numa janela"):
+        tap("Salvar")
+        for scale in ("1", "0"):
+            for x in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+                sh(f"settings put global {x} {scale}")
+            open_app()
+            live()
+            time.sleep(2)
+            sh("input keyevent KEYCODE_HOME")
+            time.sleep(6)
+            where(f"3_sozinha_anim{scale}", f"sozinha ao sair, {'com' if scale == '1' else 'sem'} animações", True)
+        alive("sozinha ao sair")
+        print(*re.findall(r"janela fora da tela.*", adb("logcat", "-d", "-s", "DashLive")), sep="\n", flush=True)
+
+
 # ------------------------------------------------------------------ preparo
 for c in ("settings put secure immersive_mode_confirmations confirmed", "settings put system screen_off_timeout 1800000",
           "settings put global window_animation_scale 0", "settings put global transition_animation_scale 0", "svc power stayon true",
@@ -397,6 +512,7 @@ size, density = ([int(x) for x in re.findall(r"\d+", sh(f"wm {x}").splitlines()[
 W, H, DP = max(size), min(size), density[0] / 160
 TABLET = H / DP >= 600
 print("Android", sh("getprop ro.build.version.release").strip(), "•", f"{W}x{H}, {density[0]} dpi •", "tablet" if TABLET else "celular", "•", PART, flush=True)
+settle()
 camera_on()
 threading.Thread(target=drive, daemon=True).start()
 adb("logcat", "-b", "all", "-c")
