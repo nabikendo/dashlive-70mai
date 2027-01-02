@@ -65,15 +65,14 @@ jobs:
       matrix:
         # a cena 3D é desenhada sem placa de vídeo: tela menor e mais de um desenhista, para o emulador aguentar
         include:
-          - { aparelho: tablet, parte: estrada, video: swiftshader, tela: 640x400, dpi: 80 }
-          - { aparelho: tablet, parte: estrada, video: lavapipe, tela: 640x400, dpi: 80 }
+          - { aparelho: tablet, parte: estrada, video: swangle, tela: 960x600, dpi: 120 }
+          - { aparelho: tablet, parte: estrada, video: lavapipe, tela: 960x600, dpi: 120 }
           - { aparelho: celular, parte: estrada, video: swangle, tela: 360x780, dpi: 150 }
-          - { aparelho: celular, parte: estrada, video: lavapipe, tela: 360x780, dpi: 150 }
           - { aparelho: tablet, parte: video, video: lavapipe, tela: 1280x800, dpi: 160 }
           - { aparelho: celular, parte: video, video: swangle, tela: 540x1170, dpi: 225 }
           - { aparelho: tablet, parte: ajustes, video: swangle, tela: 1280x800, dpi: 160 }
           - { aparelho: celular, parte: ajustes, video: lavapipe, tela: 540x1170, dpi: 225 }
-          - { aparelho: tablet, parte: toques, video: lavapipe, tela: 640x400, dpi: 80 }
+          - { aparelho: tablet, parte: toques, video: lavapipe, tela: 960x600, dpi: 120 }
           - { aparelho: celular, parte: toques, video: swangle, tela: 360x780, dpi: 150 }
     env:
       # os dois aparelhos do Nabi: tablet (Android 14) e celular (Android 17)

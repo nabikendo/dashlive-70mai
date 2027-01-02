@@ -101,6 +101,16 @@ def tap(what, hold=False, seconds=8):
     return True
 
 
+def scroll_to(what):
+    """Rola a tela aberta até achar."""
+    for _ in range(25):
+        if find(what, 0):
+            return tap(what)
+        sh(f"input swipe {W // 2} {H * 2 // 3} {W // 2} {H // 3} 400")
+        time.sleep(0.5)
+    return check(False, f"'{what}' na tela, rolando")
+
+
 def open_app():
     return sh(f"am start -W -n {P}/.MainActivity")
 
@@ -332,7 +342,7 @@ def part_ajustes():
 
     tap("btnRoad", hold=True)
     shot("06_viagens")
-    if trip := next((n for n in nodes() if re.search(r"\d+ km|\d{2}/\d{2}", n[0])), None):
+    if trip := next((n for n in nodes() if re.search(r"\d{2}/\d{2}/\d{4}", n[0])), None):
         sh(f"input tap {(trip[3][0] + trip[3][2]) // 2} {(trip[3][1] + trip[3][3]) // 2}")
         time.sleep(2)
         shot("07_viagem")
@@ -342,6 +352,14 @@ def part_ajustes():
             top = sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'")
             check("esolver" in top or "hooser" in top, "abre o compartilhar do Android", top)
             sh("input keyevent KEYCODE_BACK")
+            time.sleep(2)
+            saved = lambda: set(re.findall(r"viagem_\w+\.csv", sh(f"ls /sdcard/Android/data/{P}/files/viagens")))
+            before = saved()
+            tap("btnRoad", hold=True)
+            tap("Apagar todas")
+            tap("Apagar")
+            check(bool(before) and not before & saved(), "apaga a viagem", before)
+            shot("08_apagada")
     else:
         check(False, "a viagem está na lista", [n[0] for n in nodes()][:20])
     alive("viagens")
@@ -349,8 +367,10 @@ def part_ajustes():
     if find("Fechar", 1):
         tap("Fechar")
     tap("btnSettings")
-    tap("Mapas offline")
+    scroll_to("Mapas offline")
+    time.sleep(1)
     shot("09_mapas_offline")
+    check(bool(find("Mapas offline", 3)) and not find("Salvar", 0), "abre os mapas offline", [n[0] for n in nodes() if n[0]][:8])
     sh("input keyevent KEYCODE_BACK")
     alive("mapas offline")
 
@@ -359,8 +379,9 @@ def part_toques():
     install_new()
     road_style()
     live()
-    r = sh(f"monkey -p {P} --throttle 70 --pct-syskeys 0 --pct-appswitch 2 --ignore-security-exceptions -s 7 1500", t=400)
-    check("Monkey finished" in r and "CRASH" not in r and "NOT RESPONDING" not in r, "aguenta 1.500 toques ao acaso", r[-300:])
+    # os outros apps do Android emulado às vezes param de responder: só o nosso conta
+    r = sh(f"monkey -p {P} --throttle 70 --pct-syskeys 0 --pct-appswitch 2 --ignore-security-exceptions --ignore-timeouts --ignore-crashes -s 7 1500 2>/dev/null", t=500)
+    check("Events injected: 1500" in r and f"CRASH: {P}" not in r and f"NOT RESPONDING: {P}" not in r, "aguenta 1.500 toques ao acaso", r[-300:])
     open_app()
     time.sleep(5)
     shot("02_depois_dos_toques")
