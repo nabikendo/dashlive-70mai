@@ -52,7 +52,9 @@ android {
             signingConfig = signingConfigs.getByName(if (hasKey) "release" else "debug")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Sem a chave (build local), cai na chave de debug só para compilar
             signingConfig = signingConfigs.getByName(if (hasKey) "release" else "debug")
         }
