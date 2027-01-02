@@ -16,7 +16,6 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -27,32 +26,24 @@ import kotlin.math.sin
  * - [Style.VIDEO]: o vídeo ao vivo continua aparecendo e o caminho azul e os veículos destacados
  *   são desenhados por cima.
  *
- * As posições são ESTIMATIVAS: a distância vem da altura da base da caixa na imagem (chão plano)
- * e a pista desenhada é reta e fixa, não lida do vídeo.
+ * As posições são ESTIMATIVAS (ver [RoadTracker]) e são as mesmas do aviso de colisão; a pista desenhada é
+ * reta e fixa, não lida do vídeo.
  */
 class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : View(c, a) {
 
     enum class Style { SCENE, VIDEO }
 
-    /** Um objeto acompanhado entre quadros: posição no chão (x, z em metros) e caixa na imagem (0..1). */
-    private class Track(
-        val kind: Kind,
-        var tx: Float, var tz: Float, var x: Float, var z: Float,
-        var tl: Float, var tt: Float, var tr: Float, var tb: Float,
-        var l: Float, var t: Float, var r: Float, var b: Float,
-        var missed: Int = 0,
-    ) {
-        /** Número fixo enquanto o objeto existir (a cena 3D usa para manter o mesmo carro). */
-        val id = ++trackIds
-        /** Pisca deste veículo (experimental): âmbar oscilando no canto esquerdo/direito. */
-        val ambL = BlinkDetector()
-        val ambR = BlinkDetector()
-        var blinkL = false
-        var blinkR = false
-        /** Vindo de frente (faróis brancos): a cena 3D mostra o farol em vez da lanterna. */
-        var oncoming = false
-        /** Quantas vezes foi visto (confirma o objeto depois de algumas observações). */
-        var hits = 0
+    /** O desenho de um objeto do [RoadTracker]: anda suave até onde ele está (x, z em metros; caixa de 0 a 1). */
+    private class Track(var o: Tracked) {
+        val id get() = o.id
+        val kind get() = o.kind
+        var x = o.lateralM; var z = o.distanceM
+        var l = o.l; var t = o.t; var r = o.r; var b = o.b
+        /** Para onde vai: a distância continua mudando entre uma passada do detector e outra. */
+        var tz = o.distanceM
+        var updatedAt = 0L
+        val blinkL get() = o.blinkL
+        val blinkR get() = o.blinkR
     }
 
     /**
@@ -72,7 +63,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         // distância mínima desenhada: um carro muito perto da base da imagem (câmera com outra
         // geometria, como a do celular) não pode virar um bloco colado na câmera
         val z = if (rearView) -it.z else maxOf(it.z, MIN_DRAW_Z)
-        Obj(it.id, it.kind, it.x, z, it.blinkL, it.blinkR, it.oncoming && !rearView)
+        Obj(it.id, it.kind, it.x, z, it.blinkL, it.blinkR, it.o.oncoming && !rearView)
     }
 
     /** A cena 3D (Road3DView) está desenhando a estrada por baixo: aqui só o painel por cima. */
@@ -84,8 +75,6 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
     var lightsKnown = false
 
     private val tracks = ArrayList<Track>()
-    /** Objetos vistos há pouco, ainda não confirmados: não aparecem até serem confirmados. */
-    private val pending = ArrayList<Track>()
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val rect = RectF()
@@ -130,61 +119,19 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
 
     // ---------------------------------------------------------------- dados do detector
 
-    /** Recebe o que o detector viu no quadro mais recente. */
-    fun update(seen: List<Seen>) {
-        // todos os rastros (confirmados e ainda em observação) disputam as detecções deste quadro
-        val all = ArrayList<Track>(tracks.size + pending.size).apply { addAll(tracks); addAll(pending) }
-        val n = seen.size
-        val m = all.size
-        val xs = FloatArray(n)
-        val zs = FloatArray(n)
-        val cost = Array(n) { DoubleArray(m) }
-        for (i in 0 until n) {
-            val s = seen[i]
-            val yb = ((s.b - HORIZON) / (1f - HORIZON)).coerceIn(0.03f, 1f)
-            val z = (3.5f / yb).coerceAtMost(80f)
-            val x = ((s.l + s.r) / 2f - 0.5f) * 2f * LATERAL * z
-            xs[i] = x; zs[i] = z
-            for (j in 0 until m) {
-                val t = all[j]
-                cost[i][j] = TrackMatch.cost(
-                    sameKind = t.kind == s.kind,
-                    dist = hypot(t.tx - x, (t.tz - z) * 0.5f).toDouble(),
-                    iou = TrackMatch.iou(s.l, s.t, s.r, s.b, t.tl, t.tt, t.tr, t.tb),
-                )
-            }
-        }
-        // atribuição ótima (húngaro): cada detecção vai ao rastro de menor custo, sem trocar carros
-        val pick = TrackMatch.assign(cost)
-        val matched = HashSet<Track>()
+    /** Recebe os objetos acompanhados, a cada passada do detector. */
+    fun update(objs: List<Tracked>) {
+        val old = tracks.associateBy { it.id }
         val now = android.os.SystemClock.uptimeMillis()
-        for (i in 0 until n) {
-            val s = seen[i]
-            val tr = if (pick[i] >= 0) all[pick[i]] else Track(
-                s.kind, xs[i], zs[i], xs[i], zs[i], s.l, s.t, s.r, s.b, s.l, s.t, s.r, s.b,
-            ).also { pending += it }
-            tr.tx = xs[i]; tr.tz = zs[i]
-            tr.tl = s.l; tr.tt = s.t; tr.tr = s.r; tr.tb = s.b
-            tr.missed = 0
-            tr.hits++
-            tr.oncoming = s.oncoming
-            tr.ambL.add(now, s.ambL); tr.ambR.add(now, s.ambR)
-            tr.blinkL = tr.ambL.blinking(now)
-            tr.blinkR = tr.ambR.blinking(now)
-            matched += tr
-        }
-        // quem não foi visto neste quadro conta como perdido
-        for (t in all) if (t !in matched) t.missed++
-        // confirmação: um objeto só aparece depois de algumas observações
-        val promote = pending.filter { TrackRules.confirmed(it.hits) }
-        if (promote.isNotEmpty()) { pending.removeAll(promote.toSet()); tracks += promote }
-        // descarte: o não confirmado sai rápido, o confirmado espera mais
-        tracks.removeAll { TrackRules.dead(it.hits, it.missed) }
-        pending.removeAll { TrackRules.dead(it.hits, it.missed) }
+        tracks.clear()
+        for (o in objs) if (o.shown) tracks += (old[o.id] ?: Track(o)).also { it.o = o; it.tz = o.distanceM; it.updatedAt = now }
         postInvalidateOnAnimation()
     }
 
-    fun clear() { tracks.clear(); pending.clear(); invalidate() }
+    fun clear() { tracks.clear(); invalidate() }
+
+    /** Distância (m) que está na tela para o objeto de número [id]. */
+    fun distanceOf(id: Int): Float? = tracks.firstOrNull { it.id == id }?.z
 
     // ---------------------------------------------------------------- toque (botão de estilo)
 
@@ -221,10 +168,12 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         phase = (phase + dt * ((speedKmh ?: 0f) / 3.6f)) % DASH_PERIOD
 
         val k = (dt * 8f).coerceAtMost(1f)
+        val clock = android.os.SystemClock.uptimeMillis()
         for (t in tracks) {
-            t.x += (t.tx - t.x) * k; t.z += (t.tz - t.z) * k
-            t.l += (t.tl - t.l) * k; t.t += (t.tt - t.t) * k
-            t.r += (t.tr - t.r) * k; t.b += (t.tb - t.b) * k
+            if (clock - t.updatedAt < 400) t.tz = (t.tz - (t.o.closingMs ?: 0f) * dt).coerceAtLeast(1f)
+            t.x += (t.o.lateralM - t.x) * k; t.z += (t.tz - t.z) * k
+            t.l += (t.o.l - t.l) * k; t.t += (t.o.t - t.t) * k
+            t.r += (t.o.r - t.r) * k; t.b += (t.o.b - t.b) * k
         }
 
         val w = width.toFloat()
@@ -334,7 +283,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         }
 
         // caminho azul até o veículo à frente na sua faixa
-        val lead = tracks.filter { abs(it.x) < 1.5f && it.z > 1f }.minByOrNull { it.z }
+        val lead = tracks.filter { abs(it.x) < RoadTracker.EGO_HALF_M && it.z > 1f }.minByOrNull { it.z }
         val end = lead?.let { (DASHCAM_Z + it.z - 1.5f).coerceAtLeast(EGO_LEN + 1f) } ?: 70f
         val z0 = EGO_LEN - 0.5f // começa por baixo do seu carro, que é desenhado por cima
         val farA = (200 * (1f - (end - EGO_LEN) / 90f)).toInt().coerceIn(30, 200)
@@ -508,7 +457,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
 
         // veículo à frente na sua faixa: o caminho termina nele
         val lead = tracks.filter {
-            abs(it.x) < 1.6f && it.b > HORIZON + 0.02f && vr.top + it.b * vr.height() < carBottom - 0.6f * carW
+            abs(it.x) < RoadTracker.EGO_HALF_M && it.b > HORIZON + 0.02f && vr.top + it.b * vr.height() < carBottom - 0.6f * carW
         }.maxByOrNull { it.b }
         val zEnd = (lead?.let { zAt(vr.top + it.b * vr.height()) + 0.5f } ?: 55f).coerceAtLeast(z0 + 2f)
 
@@ -593,7 +542,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         p.strokeCap = Paint.Cap.BUTT
         // distância numa etiqueta pequena
         // só objeto visto neste quadro: um rastro que sumiu não ganha etiqueta
-        if (d < 40f && bw > 14f * dp && t.missed == 0) {
+        if (d < 40f && bw > 14f * dp && t.o.current) {
             val label = "${d.roundToInt()} m"
             p.style = Paint.Style.FILL
             p.textSize = 13f * dp
@@ -901,8 +850,6 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
     }
 
     companion object {
-        private var trackIds = 0
-
         /** Meio período do pisca: ~0,36 s aceso e ~0,36 s apagado, como o do Ka (medido na rede). */
         const val BLINK_MS = 360L
 
@@ -937,7 +884,7 @@ class RoadView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : 
         private const val CAM_H = 5.0f
         private const val CAM_BACK = 6f
         /** Distância mínima (m) para desenhar um veículo na cena 3D. */
-        private const val MIN_DRAW_Z = 8f
+        private const val MIN_DRAW_Z = 4.5f
         private const val PITCH_DEG = 26.0
         /** Na tela: horizonte e traseira do seu carro (fração da altura). */
         private const val HORIZON_Y = 0.24f

@@ -53,10 +53,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import com.dashlive.app.adas.AdasConfig
-import com.dashlive.app.adas.AdasEngine
 import com.dashlive.app.adas.AdasState
-import com.dashlive.app.adas.LanePoly
-import com.dashlive.app.adas.LaneSides
 import com.dashlive.app.adas.Sensitivity
 import com.dashlive.app.databinding.ActivityMainBinding
 import com.wexpa.liquidglass.Glass
@@ -104,8 +101,6 @@ class MainActivity : AppCompatActivity() {
     private var nativeSurface: Surface? = null
     private var videoW = 0
     private var videoH = 0
-    /** Diagnóstico de gravação ligado (Ajustes → Diagnóstico); null = desligado. */
-    @Volatile private var diagLog: DiagLog? = null
     /** Câmera do celular no lugar da A200 (só build de teste, `--ez phoneCam true`). */
     private var phoneCam: PhoneCamera? = null
     private var phoneCamMode = false
@@ -128,23 +123,17 @@ class MainActivity : AppCompatActivity() {
 
     // Simulação da estrada (detecção de objetos no vídeo da frente)
     private var roadMode = false
-    @Volatile private var roadDetector: RoadDetector? = null
-    private val detectExec by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
-
-    // ADAS (só FCW por enquanto): usa as detecções do RoadDetector na própria detectExec.
     // Criados no onCreate (nunca em inicializador de campo: prefs/contexto ainda não existem).
     private lateinit var adasConfig: AdasConfig
-    private var adas: AdasEngine? = null
+    /** Detector, objetos acompanhados e avisos de colisão/faixa. */
+    private lateinit var vision: RoadVision
     private val adasOn: Boolean get() = ::adasConfig.isInitialized && adasConfig.anyOn
-    /** Velocidade do seu carro para o ADAS (OBD tem prioridade; GPS quando o OBD não está fresco). */
+    /** Velocidade do seu carro para os avisos (OBD tem prioridade; GPS quando o OBD não está fresco). */
     @Volatile private var egoKmh: Float? = null
     @Volatile private var egoAt = 0L
     internal fun egoSpeed(): Float? = egoKmh?.takeIf { SystemClock.elapsedRealtime() - egoAt < 3000 }
-    private val detecting = java.util.concurrent.atomic.AtomicBoolean(false)
-    private var detCount = 0
-    private var detFps = 0
-    private var detSecStart = 0L
-    private var dumpNextFrame = false
+    /** Quadro do vídeo para o detector, usado de novo a cada passada. */
+    private var frameBmp: Bitmap? = null
     private val detectTick = object : Runnable {
         override fun run() {
             // roda com a Estrada aberta OU com o ADAS ligado (aí só detecção + som, sem desenho)
@@ -157,19 +146,18 @@ class MainActivity : AppCompatActivity() {
                 roadMap.advance(speed)
                 val street = roadMap.route.info
                 val limit = street?.limitKmh
-                val stopAhead = roadDetector?.stopSignSeenAt?.let { it > 0 && SystemClock.elapsedRealtime() - it < 2000 } == true
                 val hot = if (thermalLevel() >= 3) "aparelho quente, detecção reduzida • " else ""
                 // ordem de importância (o fim é cortado com "…" se não couber): avisos, o que vem à frente, a rua
                 val base = listOfNotNull(
                     hot.removeSuffix(" • ").takeIf { it.isNotBlank() },
-                    if (stopAhead) "PARE à frente" else null,
+                    if (vision.stopAhead) "PARE à frente" else null,
                     street?.aheadText,
                     street?.streetText ?: roadMap.status,
                 ).joinToString(" • ")
                 // avisos sonoros: passou do limite (um bipe) e radar que se aproxima (dois bipes)
                 val nowMs = SystemClock.elapsedRealtime()
-                if (speedAlarm.update(nowMs, speed, limit)) adas?.playSpeedAlert(radar = false)
-                if (radarAlarm.update(street?.radarM)) adas?.playSpeedAlert(radar = true)
+                if (speedAlarm.update(nowMs, speed, limit)) vision.adas.playSpeedAlert(radar = false)
+                if (radarAlarm.update(street?.radarM)) vision.adas.playSpeedAlert(radar = true)
                 b.roadView.mapStatus = when {
                     limit == null -> base
                     speed != null && speed > limit + 3 -> listOf("ACIMA DE $limit km/h", base).filter { it.isNotBlank() }.joinToString(" • ")
@@ -183,10 +171,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (roadDemo) {
                 val t = SystemClock.uptimeMillis() / 1000f
-                val scene = demoScene(t)
                 if (roadMode) {
-                    b.roadView.message = null
-                    b.roadView.update(scene)
                     if (routeSim == null) b.roadView.speedKmh = 62f // com a rota, a velocidade vem da rota
                     // setas e faróis de mentira: esquerda 4 s, direita 4 s, nenhuma 4 s; farol alto a cada 12 s
                     val c = t % 12f
@@ -195,16 +180,8 @@ class MainActivity : AppCompatActivity() {
                     b.roadView.highBeam = t % 24f >= 12f
                     b.roadView.lowBeam = !b.roadView.highBeam
                 }
-                // demo do ADAS: mesma cena de mentira, a 62 km/h se não houver velocidade real
-                if (adasOn) {
-                    val ego = egoSpeed() ?: 62f
-                    val lanes = demoLanes(t)
-                    detectExec.execute {
-                        val now = SystemClock.uptimeMillis()
-                        adas?.onDetections(scene, 640, 360, ego, now)
-                        adas?.onDemoLanes(lanes, ego, now)
-                    }
-                }
+                // os avisos recebem a mesma cena, a 62 km/h se não houver velocidade real
+                vision.demo(DemoScene.objects(t), DemoScene.lanes(t), DemoScene.LENS, egoSpeed() ?: 62f)
             } else {
                 grabAndDetect()
             }
@@ -382,7 +359,9 @@ class MainActivity : AppCompatActivity() {
         }
         b.carCard.setOnClickListener { showObdDialog() }
         adasConfig = AdasConfig(prefs)
-        adas = AdasEngine(this, adasConfig).also { e -> e.listener = { r -> b.adasOverlay.show(r) } }
+        vision = RoadVision(this, adasConfig, onObjects = ::onObjects, onProblem = { if (roadMode) b.roadView.message = it })
+        vision.adas.listener = { b.adasOverlay.show(it) }
+        b.adasOverlay.distanceOf = b.roadView::distanceOf
         if (obdAddr.isNotBlank()) showCarStatus(obdName, false)
         refreshInfo()
         applyRefreshRate()
@@ -419,11 +398,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         b.road3d.destroy()
-        adas?.close()
-        adas = null
-        roadDetector?.close()
-        roadDetector = null
-        detectExec.shutdown()
+        vision.close()
         lens.close()
         trips.close()
     }
@@ -698,7 +673,7 @@ class MainActivity : AppCompatActivity() {
     private fun onLensSwitch() {
         if (roadDemo) return
         b.adasOverlay.show(AdasState.NONE)
-        detectExec.execute { adas?.reset() }
+        vision.reset()
     }
 
     /** Troca para a câmera traseira do celular (teste); a escolha fica salva até voltar para a A200. */
@@ -1223,7 +1198,7 @@ class MainActivity : AppCompatActivity() {
         section(box, "Diagnóstico")
         val diagBox = CheckBox(this).apply {
             text = "Gravar diagnóstico (dados e fotos) para análise"
-            isChecked = diagLog != null
+            isChecked = vision.diag != null
         }
         box.addView(diagBox)
         box.addView(TextView(this).apply {
@@ -1269,12 +1244,12 @@ class MainActivity : AppCompatActivity() {
                 ?: Sensitivity.MEDIUM
             adasConfig.volume = volBar.progress
             // diagnóstico: liga/desliga a gravação dos dados e fotos
-            if (diagBox.isChecked && diagLog == null) {
-                diagLog = DiagLog.start(this)
-                toast(if (diagLog != null) "Diagnóstico ligado" else "Sem armazenamento para o diagnóstico")
-            } else if (!diagBox.isChecked && diagLog != null) {
-                toast("Diagnóstico salvo em: ${diagLog!!.path()}")
-                diagLog = null
+            if (diagBox.isChecked && vision.diag == null) {
+                vision.diag = DiagLog.start(this)
+                toast(if (vision.diag != null) "Diagnóstico ligado" else "Sem armazenamento para o diagnóstico")
+            } else if (!diagBox.isChecked && vision.diag != null) {
+                toast("Diagnóstico salvo em: ${vision.diag!!.path()}")
+                vision.diag = null
             }
             autoRearOn = autoRearBox.isChecked
             autoRearHold = holdIds.entries.firstOrNull { it.value == holdGroup.checkedRadioButtonId }?.key ?: 3
@@ -1501,7 +1476,7 @@ class MainActivity : AppCompatActivity() {
         fitVideo()
         updateRoad3d()
         if (roadMode) {
-            dumpNextFrame = true
+            vision.dumpNext = BuildConfig.DEBUG
             b.roadView.message = when {
                 offCameraWifi && !roadDemo -> null // o aviso de Wi-Fi já está no vídeo
                 useNative -> "Procurando veículos…"
@@ -1518,7 +1493,7 @@ class MainActivity : AppCompatActivity() {
         if (roadMode || adasOn) handler.post(detectTick)
         if (!adasOn) {
             b.adasOverlay.show(AdasState.NONE)
-            detectExec.execute { adas?.reset() }
+            vision.reset()
         }
     }
 
@@ -1603,59 +1578,6 @@ class MainActivity : AppCompatActivity() {
             if (roadMode) b.roadView.speedKmh = RouteSim.SPEED_KMH.toFloat()
             handler.postDelayed(this, 500)
         }
-    }
-
-    private fun demoScene(t: Float): List<Seen> {
-        fun at(kind: Kind, x: Float, z: Float, wM: Float, hM: Float): Seen {
-            val yb = 3.5f / z
-            val b = RoadView.HORIZON + yb * (1f - RoadView.HORIZON)
-            val cx = 0.5f + x / (2f * 1.2f * z)
-            val half = wM / (2f * 2f * 1.2f * z)
-            val ht = hM * yb * (1f - RoadView.HORIZON) / 1.3f
-            return Seen(kind, 0.9f, cx - half, b - ht, cx + half, b)
-        }
-        val wave = kotlin.math.sin(t * 0.6f)
-        // ultrapassagem: um carro na faixa da esquerda vem da frente, passa por você e some atrás
-        // (a cada 16 s); na última parte ele "volta" para a sua faixa com o pisca ligado
-        val ph = (t % 16f) / 16f
-        // começa atrás do caminhão (z 26) para não sobrepor; depois de passar (ph 0,45 a 0,65) volta para a sua faixa
-        val passZ = 18f - 22f * ph
-        val lane = -3.5f + 3.7f * ((ph - 0.45f) / 0.2f).coerceIn(0f, 1f)
-        val overtake = if (passZ > 1.5f) at(Kind.CAR, lane, passZ, 1.8f, 1.5f).apply {
-            ambR = if (ph > 0.45f && (SystemClock.uptimeMillis() / 370) % 2 == 0L) 0.08f else 0.005f
-        } else null
-        // carro vindo de frente na faixa da esquerda (faróis brancos): aparece a 40 m e chega até você (a cada 9 s)
-        val pc = (t % 9f) / 9f
-        val oncomingZ = 40f - 36f * pc
-        val oncomingCar = if (oncomingZ > 4f) at(Kind.CAR, -3.4f, oncomingZ, 1.8f, 1.5f).apply { oncoming = true } else null
-        return listOfNotNull(
-            overtake,
-            oncomingCar,
-            at(Kind.CAR, 0.2f, 14f + 4f * wave, 1.8f, 1.5f),
-            at(Kind.TRUCK, -3.6f, 26f, 2.5f, 3.4f),
-            // este carro "dá seta para a direita" (âmbar acende e apaga a cada ~0,37 s)
-            at(Kind.CAR, 3.4f, 9f - 2f * wave, 1.8f, 1.5f).apply {
-                ambR = if ((SystemClock.uptimeMillis() / 370) % 2 == 0L) 0.08f else 0.005f
-            },
-            at(Kind.BUS, 3.7f, 38f, 2.5f, 3.1f),
-            at(Kind.MOTORCYCLE, -5.2f, 11f + 3f * wave, 0.8f, 1.5f), // no acostamento, fora da faixa do carro que passa
-            at(Kind.PERSON, 6.6f, 7f, 0.6f, 1.7f),
-        )
-    }
-
-    /**
-     * Demo do LDW: faixas de mentira num quadro de 480×270; a cada 10 s o carro vai saindo pela
-     * direita (ponto de fuga para a esquerda = virado para a direita) e volta.
-     */
-    private fun demoLanes(t: Float): LaneSides {
-        val ph = (t % 10f) / 10f
-        val shift = -110f * kotlin.math.sin(Math.PI * ph).toFloat()
-        val xv = 240f - 45f * kotlin.math.cos(Math.PI * ph).toFloat()
-        fun line(x0: Float): LanePoly {
-            val k = (x0 - xv) / (270f - 120f)
-            return LanePoly(0f, k, xv - k * 120f, 150f, 250f, 40)
-        }
-        return LaneSides(480, 270, line(130f + shift), line(350f + shift))
     }
 
     // ---------------------------------------------------------------- velocidade (GPS do tablet)
@@ -1999,79 +1921,48 @@ class MainActivity : AppCompatActivity() {
         handler.post(tick)
     }
 
-    /** Pega um quadro do vídeo e manda o detector olhar, sem travar a tela. */
+    /** Pega um quadro do vídeo e manda analisar, sem travar a tela. */
     private fun grabAndDetect() {
         // aparelho quente: detecta em menos quadros para não travar (nível 3 = grave, 4 = crítico)
         val heat = thermalLevel()
         if (heat >= 3 && (++thermalTick % (if (heat >= 4) 4 else 2)) != 0) return
         // modo economia: metade dos quadros de detecção (o vídeo continua igual)
         if (prefs.getBoolean("economyMode", false) && (++economyTick % 2) != 0) return
-        // de que lente é o quadro: a de ré não alimenta FCW/LDW, e logo depois de uma troca não se sabe
-        val rearFrame = lens.rearFrame ?: return
+        // de que lente é o quadro: a de ré não alimenta os avisos, e logo depois de uma troca não se sabe
+        val rear = lens.rearFrame ?: return
         val front = lens.frontSure
         if (!roadMode && !front) return
-        if (!useNative || !detecting.compareAndSet(false, true)) return
+        if (!useNative || vision.busy) return
         val tv = b.textureView
-        if (!tv.isAvailable || tv.width == 0 || tv.height == 0 || videoW <= 0 || videoH <= 0) {
-            detecting.set(false); return
-        }
+        if (!tv.isAvailable || tv.width == 0 || tv.height == 0 || videoW <= 0 || videoH <= 0) return
         // getBitmap() ignora a matriz de encaixe (setTransform): devolve o quadro inteiro da câmera
         // esticado no tamanho pedido. Pedindo na proporção do vídeo, sai o quadro certo, sem recorte.
         // (Antes recortava o "centro" achando que havia barras pretas e o detector via só a faixa
         // do meio da imagem, esticada na vertical.)
-        val bw = 480
         // a câmera entrega o quadro na proporção do sensor; com a câmera do celular girada 90°,
         // a proporção "de pé" é a inversa
         val swapped = phoneCamMode && phoneRot % 180 == 90
         val rawW = if (swapped) videoH else videoW
         val rawH = if (swapped) videoW else videoH
-        val bh = (bw.toFloat() * rawH / rawW).toInt().coerceAtLeast(2)
-        val raw: Bitmap? = try {
-            tv.getBitmap(bw, bh)
-        } catch (e: Exception) {
-            null
-        }
+        val w = RoadVision.FRAME_W
+        val h = (w.toFloat() * rawH / rawW).toInt().coerceAtLeast(2)
+        val raw = frameBmp?.takeIf { it.width == w && it.height == h }
+            ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { frameBmp = it }
+        if (runCatching { tv.getBitmap(raw) }.isFailure) return
         // câmera do celular: gira o quadro para ficar em pé (o detector vê a cena como ela é)
-        val bmp: Bitmap? = if (raw != null && phoneCamMode && phoneRot != 0) rotateBitmap(raw, phoneRot) else raw
-        if (bmp == null) { detecting.set(false); return }
-        val vw = videoW; val vh = videoH
-        val diagSource = if (phoneCamMode) "celular" else "a200-" + (if (rearFrame) "traseira" else "frontal")
-        // Build de teste: guarda o primeiro quadro que o detector recebe, para conferir o recorte
-        val dump = BuildConfig.DEBUG && dumpNextFrame
-        dumpNextFrame = false
-        detectExec.execute {
-            try {
-                if (dump) runCatching {
-                    File(getExternalFilesDir(null), "road_frame.png").outputStream().use {
-                        bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
-                    }
-                }
-                val det = roadDetector ?: RoadDetector(this).also { roadDetector = it }
-                // LDW: mesmo quadro, detecção de faixa sem modelo (funciona mesmo sem o detector)
-                if (front) adas?.onFrame(bmp, egoSpeed(), turnL, turnR, SystemClock.uptimeMillis())
-                if (!det.available) {
-                    if (roadMode) runOnUiThread { b.roadView.message = det.error ?: "Detecção indisponível" }
-                    return@execute
-                }
-                val seen = det.detect(bmp)
-                val now = SystemClock.uptimeMillis()
-                diagLog?.frame(SystemClock.elapsedRealtime(), diagSource, egoSpeed(), seen, bmp)
-                // FCW na mesma thread, mesmo quadro, mesma inferência (o FcwLogic é só conta)
-                if (front) adas?.onDetections(seen, vw, vh, egoSpeed(), now)
-                if (now - detSecStart > 1000) { detFps = detCount; detCount = 0; detSecStart = now }
-                detCount++
-                if (roadMode) runOnUiThread {
-                    b.roadView.message = null
-                    b.roadView.fps = detFps
-                    b.roadView.rearView = rearFrame
-                    b.roadView.update(seen)
-                }
-            } catch (e: Throwable) {
-                runOnUiThread { b.roadView.message = "Falha na detecção: ${e.message}" }
-            } finally {
-                detecting.set(false)
-            }
-        }
+        val bmp = if (phoneCamMode && phoneRot != 0) rotateBitmap(raw, phoneRot) else raw
+        val focal = if (phoneCamMode) (phoneCam?.focal ?: 0f) * maxOf(bmp.width, bmp.height)
+            else adasConfig.calibrationFPx * bmp.width / 640f
+        vision.look(Frame(bmp, front, rear, phoneCamMode, focal, egoSpeed(), night = !sunUp, turnL, turnR))
+    }
+
+    /** O que o detector viu, já acompanhado entre quadros (os mesmos objetos do aviso de colisão). */
+    private fun onObjects(objs: List<Tracked>, fps: Int, rear: Boolean) {
+        if (!roadMode) return
+        b.roadView.message = null
+        b.roadView.fps = fps
+        b.roadView.rearView = rear
+        b.roadView.update(objs)
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

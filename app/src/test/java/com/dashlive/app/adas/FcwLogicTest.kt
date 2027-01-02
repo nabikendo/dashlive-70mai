@@ -1,199 +1,205 @@
 package com.dashlive.app.adas
 
+import com.dashlive.app.EgoSpeed
+import com.dashlive.app.Kind
+import com.dashlive.app.Tracked
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FcwLogicTest {
-    private val w = 640
-    private val h = 360
-    private val f = FcwLogic.defaultFocal(w) // lente de 130°: ~282 px
+    /** Objeto a [d] metros (na hora da imagem), chegando a [closing] m/s. */
+    private fun at(
+        d: Float, closing: Float? = 0f, kind: Kind = Kind.CAR, x: Float = 0f, err: Float = 0f, passes: Float? = null,
+        oncoming: Boolean = false, current: Boolean = true, confirmed: Boolean = true,
+    ) = Tracked(1, kind, 0.4f, 0.4f, 0.6f, 0.6f, d, x, closing, err, passes, oncoming = oncoming, current = current, confirmed = confirmed)
 
-    /** Caixa de [cls] a [d] metros, centrada em [cx] (fração), pela fórmula inversa da distância. */
-    private fun at(d: Float, cls: FcwClass = FcwClass.CAR, cx: Float = 0.5f): FcwBox {
-        val hFrac = cls.heightM * f / d / h
-        val wFrac = hFrac * h / w * 1.2f
-        val bottom = 0.75f
-        return FcwBox(cls, cx - wFrac / 2, bottom - hFrac, cx + wFrac / 2, bottom)
-    }
+    /** Aviso com a velocidade do carro já conhecida há alguns segundos. */
+    private class Sim(kmh: Float?, delay: Float = 0f, sens: Sensitivity = Sensitivity.MEDIUM) {
+        val logic = FcwLogic().apply { delayS = delay; sensitivity = sens }
+        val ego = EgoSpeed()
+        var now = 10_000L
+        var kmh = kmh
+        init { for (t in 6000L..9900L step 100) ego.add(t, kmh) }
 
-    private fun run(l: FcwLogic, boxes: List<FcwBox>, t: Long, kmh: Float? = 60f) = l.update(boxes, w, h, kmh, t)
-
-    // ---------------------------------------------------------------- distância
-
-    @Test fun distanceUsesRealHeightPerClass() {
-        val f512 = 512f
-        assertEquals(15f, FcwLogic.distance(FcwClass.CAR, 51.2f, f512), 0.01f)       // 1,5 m
-        assertEquals(30f, FcwLogic.distance(FcwClass.TRUCK, 51.2f, f512), 0.01f)     // 3,0 m
-        assertEquals(30f, FcwLogic.distance(FcwClass.BUS, 51.2f, f512), 0.01f)       // 3,0 m
-        assertEquals(17f, FcwLogic.distance(FcwClass.PERSON, 51.2f, f512), 0.01f)    // 1,7 m
-        assertEquals(12f, FcwLogic.distance(FcwClass.MOTORCYCLE, 51.2f, f512), 0.01f) // 1,2 m
-    }
-
-    @Test fun focalFor130DegreeLens() {
-        // olho de peixe equidistante: 320 px / (65° em rad) ≈ 282 px
-        assertEquals(282.07f, FcwLogic.defaultFocal(640), 0.05f)
-    }
-
-    @Test fun calibratedFocalOverridesDefault() {
-        val l = FcwLogic().apply { focalPx = 2 * f }
-        // mesma caixa, focal dobrada → distância dobra: 20 m em vez de 10 m (sai do Atenção para Informativo)
-        val r1 = run(l, listOf(at(10f)), 0); val r2 = run(l, listOf(at(10f)), 100)
-        assertEquals(FcwLevel.NONE, r1.level)
-        assertEquals(FcwLevel.INFO, r2.level)
-        assertEquals(20f, r2.target!!.distanceM, 0.05f)
-    }
-
-    // ---------------------------------------------------------------- TTC
-
-    @Test fun ttcOnlyWhenApproaching() {
-        assertEquals(2f, FcwLogic.ttc(10f, -5f)!!, 1e-4f)
-        assertNull(FcwLogic.ttc(10f, 2f))
-        assertNull(FcwLogic.ttc(10f, 0f))
-    }
-
-    @Test fun levelsByDistanceAndTtc() {
-        val m = Sensitivity.MEDIUM
-        assertEquals(FcwLevel.NONE, FcwLogic.rawLevel(40f, null, m))
-        assertEquals(FcwLevel.INFO, FcwLogic.rawLevel(25f, null, m))
-        assertEquals(FcwLevel.ATTENTION, FcwLogic.rawLevel(12f, null, m))
-        assertEquals(FcwLevel.CRITICAL, FcwLogic.rawLevel(7f, null, m))
-        assertEquals(FcwLevel.INFO, FcwLogic.rawLevel(40f, 2.0f, m))
-        assertEquals(FcwLevel.ATTENTION, FcwLogic.rawLevel(40f, 1.2f, m))
-        assertEquals(FcwLevel.CRITICAL, FcwLogic.rawLevel(40f, 0.5f, m))
-    }
-
-    @Test fun sensitivityScalesMeasuredTtc() {
-        // 2,0 s: Alta ×0,7 = 1,4 → Atenção; Média → Informativo
-        assertEquals(FcwLevel.ATTENTION, FcwLogic.rawLevel(40f, 2.0f, Sensitivity.HIGH))
-        assertEquals(FcwLevel.INFO, FcwLogic.rawLevel(40f, 2.0f, Sensitivity.MEDIUM))
-        // 1,2 s: Baixa ×1,3 = 1,56 → Informativo; Média → Atenção
-        assertEquals(FcwLevel.INFO, FcwLogic.rawLevel(40f, 1.2f, Sensitivity.LOW))
-    }
-
-    @Test fun relativeSpeedFromIouMatchedFrames() {
-        val l = FcwLogic()
-        // carro de 1,5 m com f ≈ 282 px só passa dos 16 px até ~26 m
-        run(l, listOf(at(24f)), 0)
-        run(l, listOf(at(23f)), 100)
-        // 100 ms depois a 22 m: v_rel = −10 m/s → TTC 2,2 s
-        val r = run(l, listOf(at(22f)), 200)
-        assertEquals(FcwLevel.INFO, r.level)
-        assertEquals(22f, r.target!!.distanceM, 0.05f)
-        assertEquals(2.2f, r.target!!.ttcS!!, 0.05f)
-    }
-
-    @Test fun carBeyond26mIsTooSmall() {
-        val l = FcwLogic()
-        // 27 m → 15,7 px < 16 px: ignorado, mesmo dentro dos 30 m do Informativo
-        run(l, listOf(at(27f)), 0)
-        assertEquals(FcwLevel.NONE, run(l, listOf(at(27f)), 100).level)
-    }
-
-    @Test fun approachingCarRaisesLevelByTtc() {
-        // caminhão (3 m de altura, visível até ~51 m): acima de 30 m só o TTC dá nível
-        val truck = FcwClass.TRUCK
-        val l = FcwLogic()
-        run(l, listOf(at(40f, truck)), 0)
-        run(l, listOf(at(39f, truck)), 100)
-        val r = run(l, listOf(at(38f, truck)), 200)
-        assertEquals(FcwLevel.NONE, r.level) // −10 m/s: TTC 3,8 s ainda
-        val l2 = FcwLogic()
-        run(l2, listOf(at(36f, truck)), 0)
-        run(l2, listOf(at(34f, truck)), 100)  // v_rel −20 m/s, TTC 1,7 s → Informativo (1º quadro)
-        val r2 = run(l2, listOf(at(32f, truck)), 200) // 2º quadro → sobe
-        assertEquals(FcwLevel.INFO, r2.level)
-        assertEquals(1.6f, r2.target!!.ttcS!!, 0.05f)
-    }
-
-    @Test fun lostObjectStartsNewTrackWithoutSpeed() {
-        val l = FcwLogic()
-        run(l, listOf(at(40f)), 0)
-        run(l, emptyList(), 300)
-        // volta depois de 600 ms (> 0,5 s): trilha nova, sem v_rel; D 39 m não dá nível
-        val r = run(l, listOf(at(39f)), 600)
-        assertEquals(FcwLevel.NONE, r.level)
-        assertNull(r.sound)
-    }
-
-    // ---------------------------------------------------------------- zona e velocidade
-
-    @Test fun ignoresOutsideEgoZoneAndSmallBoxes() {
-        val l = FcwLogic()
-        val side = at(10f, cx = 0.85f)          // ~10 m para o lado
-        val nextLane = at(20f, cx = 0.6f)       // 64 px do centro a 20 m → ~4,6 m: faixa vizinha
-        val far = at(30f, FcwClass.MOTORCYCLE)   // 1,2·282/30 = 11 px < 16 px
-        run(l, listOf(side, nextLane, far), 0)
-        assertEquals(FcwLevel.NONE, run(l, listOf(side, nextLane, far), 100).level)
-        // a mesma distância, mas no centro: entra
-        assertEquals(4.6f, FcwLogic.lateral(nextLane, w, f, 20f), 0.1f)
-        assertEquals(0f, FcwLogic.lateral(at(20f), w, f, 20f), 0.01f)
-    }
-
-    @Test fun noAlertBelow20KmhOrUnknownSpeed() {
-        val l = FcwLogic()
-        run(l, listOf(at(7f)), 0, kmh = 15f)
-        assertEquals(FcwLevel.NONE, run(l, listOf(at(7f)), 100, kmh = 15f).level)
-        run(l, listOf(at(7f)), 200, kmh = null)
-        assertEquals(FcwLevel.NONE, run(l, listOf(at(7f)), 300, kmh = null).level)
-        run(l, listOf(at(7f)), 400, kmh = 25f)
-        assertEquals(FcwLevel.CRITICAL, run(l, listOf(at(7f)), 500, kmh = 25f).level)
-    }
-
-    // ---------------------------------------------------------------- histerese e cooldown
-
-    @Test fun risesAfterTwoFramesWithSound() {
-        val l = FcwLogic()
-        val r1 = run(l, listOf(at(12f)), 0)
-        assertEquals(FcwLevel.NONE, r1.level); assertNull(r1.sound)
-        val r2 = run(l, listOf(at(12f)), 100)
-        assertEquals(FcwLevel.ATTENTION, r2.level)
-        assertEquals(FcwLevel.ATTENTION, r2.sound)
-        // continua no mesmo nível: não toca de novo
-        assertNull(run(l, listOf(at(12f)), 200).sound)
-    }
-
-    @Test fun singleFrameSpikeDoesNotRaise() {
-        val l = FcwLogic()
-        run(l, listOf(at(7f)), 0)
-        assertEquals(FcwLevel.NONE, run(l, emptyList(), 100).level)
-        assertEquals(FcwLevel.NONE, run(l, listOf(at(40f)), 200).level)
-    }
-
-    @Test fun descendsOnlyAfterTenFrames() {
-        val l = FcwLogic()
-        run(l, listOf(at(12f)), 0); run(l, listOf(at(12f)), 100)
-        var t = 200L
-        repeat(9) {
-            assertEquals(FcwLevel.ATTENTION, run(l, emptyList(), t).level)
-            t += 100
+        fun step(vararg o: Tracked): FcwResult {
+            ego.add(now, kmh)
+            return logic.update(o.toList(), ego, now).also { now += 100 }
         }
-        assertEquals(FcwLevel.NONE, run(l, emptyList(), t).level)
+        /** Repete por [ms]; devolve o maior nível e os sons tocados. */
+        fun hold(ms: Long, vararg o: Tracked): Pair<FcwLevel, List<FcwLevel>> {
+            val r = List((ms / 100).toInt()) { step(*o) }
+            return r.maxOf { it.level } to r.mapNotNull { it.sound }
+        }
     }
 
-    @Test fun cooldownPerLevel() {
-        val l = FcwLogic()
-        fun raise(t0: Long): FcwResult { run(l, listOf(at(25f)), t0); return run(l, listOf(at(25f)), t0 + 100) }
-        fun drop(t0: Long) { for (i in 0 until 10) run(l, emptyList(), t0 + i * 100L) }
+    // ---------------------------------------------------------------- tempo até bater
 
-        assertEquals(FcwLevel.INFO, raise(0).sound)  // toca em t = 100
-        drop(200)                                    // desce até t = 1100
-        val again = raise(1200)                      // sobe em t = 1300 (< 3 s)
-        assertEquals(FcwLevel.INFO, again.level)
-        assertNull(again.sound)
-        drop(1400)
-        assertEquals(FcwLevel.INFO, raise(3100).sound) // t = 3200 ≥ 100 + 3000
+    @Test fun levelsByTimeLeft() {
+        assertEquals(FcwLevel.NONE, Sim(60f).hold(500, at(30f, 10f)).first)      // 3,0 s
+        assertEquals(FcwLevel.INFO, Sim(60f).hold(500, at(20f, 10f)).first)      // 2,0 s
+        assertEquals(FcwLevel.ATTENTION, Sim(60f).hold(500, at(12f, 10f)).first) // 1,2 s
+        assertEquals(FcwLevel.CRITICAL, Sim(60f).hold(500, at(7f, 10f)).first)   // 0,7 s
     }
 
-    @Test fun climbsToHigherLevelWithItsOwnSound() {
-        val l = FcwLogic()
-        run(l, listOf(at(25f)), 0)
-        assertEquals(FcwLevel.INFO, run(l, listOf(at(25f)), 100).sound)
-        run(l, listOf(at(7f)), 200)
-        val r = run(l, listOf(at(7f)), 300)
-        assertEquals(FcwLevel.CRITICAL, r.level)
-        assertEquals(FcwLevel.CRITICAL, r.sound)
-        assertTrue(r.target!!.distanceM < 8f)
+    @Test fun imageDelayIsDiscounted() {
+        // a imagem tem 1 s: a 25 m chegando a 10 m/s, na verdade faltam 15 m (1,5 s), não 25 (2,5 s)
+        val r = Sim(60f, delay = 1f).run { step(at(24f, 10f)); step(at(24f, 10f)) }
+        assertEquals(FcwLevel.ATTENTION, r.level)
+        assertEquals(1.4f, r.target!!.leftS!!, 0.01f)
+        assertEquals(FcwLevel.INFO, Sim(60f, delay = 0f).hold(300, at(24f, 10f)).first)
+    }
+
+    @Test fun brakingSinceTheImageCounts() {
+        // na imagem (de 1 s atrás) o carro parado chegava a 10 m/s, a sua velocidade; de lá para cá você
+        // freou de 36 para 21 km/h: faltam (15 − 7,9) m a 5,8 m/s = 1,2 s, e não (15 − 10) m a 10 m/s = 0,5 s
+        fun after(braking: Boolean): FcwLevel {
+            val s = Sim(36f, delay = 1f)
+            for (i in 1..9) { if (braking) s.kmh = 36f - i * 15f / 9f; s.ego.add(s.now, s.kmh); s.now += 100 }
+            return s.hold(200, at(15f, 10f)).first
+        }
+        assertEquals(FcwLevel.CRITICAL, after(braking = false))
+        assertEquals(FcwLevel.NONE, after(braking = true)) // e, já freando, o aviso do meio não incomoda
+    }
+
+    @Test fun sensitivityScalesTheTime() {
+        val two = at(20f, 10f) // 2,0 s
+        assertEquals(FcwLevel.ATTENTION, Sim(60f, sens = Sensitivity.HIGH).hold(300, two).first)
+        assertEquals(FcwLevel.INFO, Sim(60f, sens = Sensitivity.MEDIUM).hold(300, two).first)
+        assertEquals(FcwLevel.NONE, Sim(60f, sens = Sensitivity.LOW).hold(300, two).first)
+    }
+
+    @Test fun doubtfulApproachWarnsLater() {
+        assertEquals(FcwLevel.INFO, Sim(60f).hold(300, at(24f, 10f)).first)
+        assertEquals(FcwLevel.NONE, Sim(60f).hold(300, at(24f, 10f, err = 3f)).first)
+    }
+
+    @Test fun impossibleApproachIsAWrongMeasure() {
+        // a 36 km/h (10 m/s) nada que esteja no seu caminho chega a 20 m/s: é a outra mão ou um engano
+        assertEquals(FcwLevel.NONE, Sim(36f).hold(500, at(12f, 20f)).first)
+        // um pouco acima é tremor da caixa: vale a sua velocidade (11 m/s, não 14)
+        val r = Sim(36f).run { step(at(12f, 14f)); step(at(12f, 14f)) }
+        assertEquals(12f / 11f, r.target!!.leftS!!, 0.01f)
+    }
+
+    @Test fun carKeepingItsDistanceIsQuiet() {
+        // a 62 km/h, 20 m atrás: 1,2 s. Antes o app apitava só por estar a menos de 30 m
+        assertEquals(FcwLevel.NONE to emptyList<FcwLevel>(), Sim(62f).hold(10_000, at(20f, 0f)))
+        assertEquals(FcwLevel.NONE, Sim(62f).hold(1000, at(20f, null)).first)
+    }
+
+    // ---------------------------------------------------------------- quem conta
+
+    @Test fun whoIsNotInTheWayIsIgnored() {
+        val s = Sim(60f)
+        val r = s.hold(
+            1000,
+            at(7f, 10f, x = 3.5f),              // faixa do lado
+            at(7f, 10f, passes = 3f),           // curva: vai passar ao lado
+            at(7f, 30f, oncoming = true),       // vem na outra mão
+            at(7f, 10f, kind = Kind.BICYCLE),   // no canto da rua
+            at(7f, 10f, current = false),       // não foi mais visto
+        )
+        assertEquals(FcwLevel.NONE, r.first)
+        assertEquals(FcwLevel.CRITICAL, s.hold(300, at(7f, 10f, passes = 0.5f)).first)
+    }
+
+    @Test fun standingPersonCountsAtOnce() {
+        // pessoa confirmada, ainda sem medida de aproximação: conta como parada na rua
+        assertEquals(FcwLevel.CRITICAL, Sim(36f).hold(300, at(7f, null, Kind.PERSON)).first)
+        assertEquals(FcwLevel.NONE, Sim(36f).hold(300, at(7f, null, Kind.PERSON, confirmed = false)).first)
+        assertEquals(FcwLevel.NONE, Sim(36f).hold(300, at(7f, null, Kind.CAR)).first)
+    }
+
+    @Test fun silentBelow20KmhOrWithoutSpeed() {
+        assertEquals(FcwLevel.NONE, Sim(15f).hold(1000, at(3f, 4f)).first)
+        assertEquals(FcwLevel.NONE, Sim(null).hold(1000, at(3f, 4f)).first)
+        assertEquals(FcwLevel.CRITICAL, Sim(25f).hold(1000, at(3f, 6f)).first)
+    }
+
+    // ---------------------------------------------------------------- perto demais
+
+    @Test fun tailgatingWarnsAfterAWhile() {
+        val s = Sim(72f) // 20 m/s
+        assertEquals(FcwLevel.NONE, s.hold(1800, at(15f, 0f)).first) // 0,75 s: alguém entrou na sua frente, pode abrir
+        val (lv, sounds) = s.hold(2000, at(15f, 0f))
+        assertEquals(FcwLevel.INFO, lv)
+        assertEquals(listOf(FcwLevel.INFO), sounds)
+        assertTrue(s.step(at(15f, 0f)).tooClose)
+        assertEquals(0.75f, s.step(at(15f, 0f)).target!!.gapS, 0.01f)
+    }
+
+    @Test fun veryCloseIsAttention() {
+        assertEquals(FcwLevel.ATTENTION, Sim(72f).hold(1500, at(8f, 0f)).first) // 0,4 s
+    }
+
+    @Test fun tailgatingDoesNotKeepBeeping() {
+        val s = Sim(72f)
+        val sounds = ArrayList<FcwLevel>()
+        repeat(4) { // gruda e abre, gruda e abre
+            sounds += s.hold(3000, at(15f, 0f)).second
+            sounds += s.hold(1500, at(40f, 0f)).second
+        }
+        assertEquals(1, sounds.size)
+    }
+
+    @Test fun cityTrafficIsNotTailgating() {
+        // a 30 km/h, 6 m atrás do carro: normal em fila
+        assertEquals(FcwLevel.NONE, Sim(30f).hold(5000, at(6f, 0f)).first)
+    }
+
+    // ---------------------------------------------------------------- já freando
+
+    @Test fun whileBrakingOnlyTheStrongestCounts() {
+        val s = Sim(60f)
+        fun brake(ms: Int, vararg o: Tracked) = List(ms / 100) { s.kmh = s.kmh!! - 0.9f; s.step(*o) } // 2,5 m/s²
+        brake(2500)
+        assertEquals(FcwLevel.NONE, brake(600, at(12f, 10f)).maxOf { it.level })
+        assertEquals(FcwLevel.CRITICAL, brake(600, at(5f, 10f)).maxOf { it.level })
+    }
+
+    // ---------------------------------------------------------------- subir, descer e sons
+
+    @Test fun risesWithTwoFramesInARow() {
+        val s = Sim(60f)
+        val r1 = s.step(at(12f, 10f))
+        assertEquals(FcwLevel.NONE, r1.level); assertNull(r1.sound)
+        val r2 = s.step(at(12f, 10f))
+        assertEquals(FcwLevel.ATTENTION, r2.level); assertEquals(FcwLevel.ATTENTION, r2.sound)
+        assertNull(s.step(at(12f, 10f)).sound) // no mesmo nível não toca de novo
+        assertFalse(r2.tooClose)
+    }
+
+    @Test fun oneBadFrameDoesNothing() {
+        val s = Sim(60f)
+        repeat(5) {
+            assertEquals(FcwLevel.NONE, s.step(at(7f, 10f)).level)
+            assertEquals(FcwLevel.NONE, s.step().level)
+        }
+    }
+
+    @Test fun staysOnForAMoment() {
+        val s = Sim(60f)
+        s.hold(200, at(12f, 10f))
+        repeat(8) { assertEquals(FcwLevel.ATTENTION, s.step().level) }
+        s.step()
+        assertEquals(FcwLevel.NONE, s.step().level)
+    }
+
+    @Test fun sameLevelWaitsToSoundAgain() {
+        val s = Sim(60f)
+        assertEquals(listOf(FcwLevel.INFO), s.hold(300, at(20f, 10f)).second)
+        s.hold(1000)
+        assertEquals(FcwLevel.INFO to emptyList<FcwLevel>(), s.hold(300, at(20f, 10f))) // 1,3 s depois: só na tela
+        s.hold(2500)
+        assertEquals(listOf(FcwLevel.INFO), s.hold(300, at(20f, 10f)).second)
+    }
+
+    @Test fun worseSoundsAtOnce() {
+        val s = Sim(60f)
+        assertEquals(listOf(FcwLevel.INFO), s.hold(300, at(20f, 10f)).second)
+        assertEquals(listOf(FcwLevel.CRITICAL), s.hold(300, at(7f, 10f)).second)
     }
 }

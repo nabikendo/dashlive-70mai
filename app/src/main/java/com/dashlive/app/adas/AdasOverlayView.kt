@@ -11,24 +11,30 @@ import android.graphics.Shader
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
+import com.dashlive.app.Kind
 import com.dashlive.app.RoadView
+import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
  * Desenho do ADAS por cima da Estrada (RoadView/Road3DView). Fica ESCONDIDO fora da Estrada — lá o
  * aviso é só sonoro. Não substitui nenhuma superfície de vídeo: é uma View transparente a mais.
- *  - FCW: faixa no alto (nível, tipo, distância, TTC); "sobre o vídeo" também o retângulo no objeto;
- *    crítico = borda vermelha pulsando.
+ *  - FCW: faixa no alto (nível, tipo, distância, segundos); "sobre o vídeo" também o retângulo no objeto
+ *    (a distância dele já é escrita pela Estrada); crítico = borda vermelha pulsando.
  *  - LDW: "sobre o vídeo" desenha as faixas achadas (verde; âmbar/vermelho do lado da saída); em
  *    qualquer estilo, brilho pulsando na borda do lado da saída + faixa "Saindo da faixa".
  */
 class AdasOverlayView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) : View(c, a) {
-    private var state = AdasState.NONE
+    internal var state = AdasState.NONE
+        private set
     private var videoW = 640
     private var videoH = 360
     /** true = estilo "sobre o vídeo" (dá para desenhar caixas e faixas); false = cena 3D. */
     var overVideo = false
         set(v) { field = v; invalidate() }
+    /** Distância que a Estrada mostra para o objeto deste número: o aviso e a cena dizem a mesma coisa. */
+    var distanceOf: (Int) -> Float? = { null }
 
     private val dp = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -110,25 +116,12 @@ class AdasOverlayView @JvmOverloads constructor(c: Context, a: AttributeSet? = n
         if (r.level != FcwLevel.NONE) {
             val color = colorOf(r.level)
             if (overVideo && tgt != null) {
-                rect.set(ox + tgt.box.l * vw, oy + tgt.box.t * vh, ox + tgt.box.r * vw, oy + tgt.box.b * vh)
+                rect.set(ox + tgt.obj.l * vw, oy + tgt.obj.t * vh, ox + tgt.obj.r * vw, oy + tgt.obj.b * vh)
                 stroke.color = color
                 stroke.strokeWidth = 3f * dp
                 canvas.drawRoundRect(rect, 6f * dp, 6f * dp, stroke)
-                text.textSize = 15f * dp
-                fill.color = Color.argb(200, 0, 0, 0)
-                val label = "%.0f m".format(tgt.distanceM)
-                val tw = text.measureText(label) + 12f * dp
-                val ty = (rect.top - 6f * dp).coerceAtLeast(20f * dp)
-                canvas.drawRoundRect(rect.centerX() - tw / 2, ty - 17f * dp, rect.centerX() + tw / 2, ty + 4f * dp, 5f * dp, 5f * dp, fill)
-                canvas.drawText(label, rect.centerX(), ty - 1f * dp, text)
             }
-            val msg = buildString {
-                append(when (r.level) { FcwLevel.CRITICAL -> "FREIE!"; FcwLevel.ATTENTION -> "Atenção"; else -> "Veículo à frente" })
-                if (tgt != null) {
-                    append("  •  ").append(nameOf(tgt.box.cls)).append(" a %.0f m".format(tgt.distanceM))
-                    tgt.ttcS?.let { if (it < 10f) append("  •  %.1f s".format(it)) }
-                }
-            }
+            val msg = message(r, tgt?.let { distanceOf(it.obj.id) })
             banner(canvas, msg, color, r.level == FcwLevel.CRITICAL, h * 0.14f, pulse, w, darkText = r.level == FcwLevel.INFO)
             if (r.level == FcwLevel.CRITICAL) {
                 stroke.color = color
@@ -161,11 +154,36 @@ class AdasOverlayView @JvmOverloads constructor(c: Context, a: AttributeSet? = n
         else -> Color.rgb(0xFF, 0xC4, 0x00)
     }
 
-    private fun nameOf(c: FcwClass) = when (c) {
-        FcwClass.CAR -> "carro"
-        FcwClass.TRUCK -> "caminhão"
-        FcwClass.BUS -> "ônibus"
-        FcwClass.MOTORCYCLE -> "moto"
-        FcwClass.PERSON -> "pessoa"
+    companion object {
+        private val BR = Locale.forLanguageTag("pt-BR")
+
+        /** O que a faixa do aviso de colisão diz. [shownM] = a distância que a Estrada está mostrando. */
+        internal fun message(r: FcwResult, shownM: Float?): String {
+            val t = r.target
+            val who = t?.let { nameOf(it.obj.kind) }
+            val title = when {
+                r.level == FcwLevel.CRITICAL -> "FREIE!"
+                r.tooClose -> "Muito perto"
+                r.level == FcwLevel.ATTENTION -> "Atenção"
+                t?.obj?.kind == Kind.PERSON -> "Pessoa à frente"
+                else -> "Veículo à frente"
+            }
+            if (t == null) return title
+            val seconds = if (r.tooClose) t.gapS else t.leftS
+            return listOfNotNull(
+                title,
+                "$who a ${(shownM ?: t.obj.distanceM).roundToInt()} m",
+                seconds?.takeIf { it < 10f }?.let { String.format(BR, "%.1f s", it) },
+            ).joinToString("  •  ")
+        }
+
+        private fun nameOf(k: Kind) = when (k) {
+            Kind.CAR -> "carro"
+            Kind.TRUCK -> "caminhão"
+            Kind.BUS -> "ônibus"
+            Kind.MOTORCYCLE -> "moto"
+            Kind.BICYCLE -> "bicicleta"
+            Kind.PERSON -> "pessoa"
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.dashlive.app.adas
 
+import com.dashlive.app.Lens
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.sign
@@ -33,7 +34,7 @@ class LdwResult(
 class LdwLogic {
     var sensitivity = Sensitivity.MEDIUM
     var xOffsetPx = 0f
-    /** f (px) na largura da imagem analisada; 0 = lente de 130° ([FcwLogic.defaultFocal]). */
+    /** f (px) na largura da imagem analisada; 0 = lente de 130° ([com.dashlive.app.Lens.defaultFocal]). */
     var focalPx = 0f
 
     private var level = LdwLevel.NONE
@@ -64,7 +65,7 @@ class LdwLogic {
             if (half > 0f) {
                 val o = (egoX - (xl + xr) / 2f) / half
                 offset = o
-                val f = if (focalPx > 0f) focalPx else FcwLogic.defaultFocal(w)
+                val f = if (focalPx > 0f) focalPx else Lens.defaultFocal(w)
                 vanishingX(l, r, h)?.let { xv -> heading = Math.toDegrees(atan(((egoX - xv) / f).toDouble())).toFloat() }
                 val hd = heading
                 val dir = sign(o).toInt()

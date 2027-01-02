@@ -4,7 +4,7 @@ package com.dashlive.app
  * Associação de veículos entre quadros. Puro (sem Android), testado em `TrackMatchTest`.
  * - [Hungarian]: atribuição de custo mínimo (algoritmo húngaro), para não trocar a identidade de
  *   dois carros que passam perto um do outro.
- * - [TrackMatch]: custo combinado (distância, sobreposição da caixa e tipo) e aceite por limite.
+ * - [TrackMatch]: aceite por limite (o custo de cada par é do [RoadTracker]) e sobreposição de caixas.
  * - [TrackRules]: quando um rastro vira "carro" (confirmado) e quando ele é descartado.
  */
 internal object Hungarian {
@@ -71,8 +71,6 @@ internal object TrackMatch {
     const val FORBID = 1e6
     /** Custo máximo aceito para um casamento. */
     const val GATE = 3.0
-    /** Peso da sobreposição da caixa no custo (quanto menor a sobreposição, maior o custo). */
-    const val IOU_WEIGHT = 1.5
 
     /** Sobreposição (IoU) de duas caixas em coordenadas normalizadas (esquerda, topo, direita, base). */
     fun iou(ax0: Float, ay0: Float, ax1: Float, ay1: Float, bx0: Float, by0: Float, bx1: Float, by1: Float): Double {
@@ -84,10 +82,6 @@ internal object TrackMatch {
         val union = areaA + areaB - inter
         return if (union <= 0.0) 0.0 else inter / union
     }
-
-    /** Custo de casar uma detecção com um rastro: distância no chão + caixa pouco sobreposta. */
-    fun cost(sameKind: Boolean, dist: Double, iou: Double): Double =
-        if (!sameKind) FORBID else dist + (1.0 - iou) * IOU_WEIGHT
 
     /** Para cada detecção (linha), o índice do rastro casado, ou -1. Respeita o limite [GATE]. */
     fun assign(cost: Array<DoubleArray>): IntArray {
@@ -105,8 +99,8 @@ internal object TrackRules {
     const val CONFIRM_HITS = 3
     /** Quadros sem ser visto até descartar um objeto ainda não confirmado (sai rápido). */
     const val MAX_MISS_UNCONFIRMED = 2
-    /** Quadros sem ser visto até descartar um objeto já confirmado. */
-    const val MAX_MISS_CONFIRMED = 6
+    /** Passadas que podiam vê-lo e não o viram, até descartar um objeto já confirmado. */
+    const val MAX_MISS_CONFIRMED = 4
 
     fun confirmed(hits: Int): Boolean = hits >= CONFIRM_HITS
 

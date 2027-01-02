@@ -1257,7 +1257,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
 
         // faixa azul até o veículo da sua faixa (ou longe, se estiver livre ou trocando de faixa)
         // só o que está à frente (na câmera de ré os objetos têm z negativo: não contam como "lead")
-        val lead = objs.filter { abs(it.x) < 1.6f && it.kind != Kind.PERSON && it.z > 0f }.minByOrNull { it.z }
+        val lead = objs.filter { abs(it.x) < RoadTracker.EGO_HALF_M && it.kind != Kind.PERSON && it.z > 0f }.minByOrNull { it.z }
         // começa 0,3 m à frente do seu carro e para 1 m antes da traseira do da frente
         val z0 = -EGO_L / 2f - 0.3f
         val target = if (dir != 0f) 45f else lead?.let { z0 - (-(DASHCAM + it.z) + EGO_L / 2f) - 1f } ?: 60f
@@ -1391,7 +1391,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         private const val CAM_H = 6.0
         private const val CAM_BACK = 16.5
         /** Caminhão mais perto que isto (m) é desenhado com o modelo de carro. */
-        private const val NEAR_TRUCK_AS_CAR_Z = 15f
+        private const val NEAR_TRUCK_AS_CAR_Z = 9f
         // faixas mais largas na 3D (a câmera fica igual): a rua aparece maior
         private const val LANE = 4.2f
         private const val ROAD_HALF = LANE * 1.5f + 0.3f

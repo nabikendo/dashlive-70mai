@@ -41,15 +41,15 @@ class TrackMatchTest {
     fun doisCarrosQuePassamPertoNaoTrocamIdentidade() {
         // rastros A (x=0) e B (x=1,5); detecções na mesma ordem, mas o custo manda cada uma ao seu rastro
         val costs = arrayOf(
-            doubleArrayOf(TrackMatch.cost(true, 0.2, 0.8), TrackMatch.cost(true, 1.3, 0.1)),
-            doubleArrayOf(TrackMatch.cost(true, 1.2, 0.1), TrackMatch.cost(true, 0.3, 0.8)),
+            doubleArrayOf(0.5, 2.6),
+            doubleArrayOf(2.5, 0.6),
         )
         assertArrayEquals(intArrayOf(0, 1), TrackMatch.assign(costs))
     }
 
     @Test
     fun tiposDiferentesNuncaCasam() {
-        val c = arrayOf(doubleArrayOf(TrackMatch.cost(false, 0.0, 1.0)))
+        val c = arrayOf(doubleArrayOf(TrackMatch.FORBID))
         assertArrayEquals(intArrayOf(-1), TrackMatch.assign(c))
     }
 

@@ -4,8 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
-import com.dashlive.app.Kind
-import com.dashlive.app.Seen
+import com.dashlive.app.EgoSpeed
+import com.dashlive.app.Tracked
 
 /** O que a tela mostra do ADAS: aviso de colisão e de saída de faixa. */
 class AdasState(val fcw: FcwResult, val ldw: LdwResult) {
@@ -14,7 +14,7 @@ class AdasState(val fcw: FcwResult, val ldw: LdwResult) {
 
 /**
  * ADAS: FCW (colisão) e LDW (saída de faixa). Não roda modelo de IA próprio:
- * - FCW recebe a lista que o RoadDetector já devolveu, na MESMA thread do detector (`detectExec`).
+ * - FCW recebe os objetos já acompanhados pelo RoadTracker, na MESMA thread do detector (`detectExec`).
  * - LDW usa o MESMO quadro (Bitmap 480×270 do TextureView) com a detecção de faixa sem modelo
  *   ([LaneFinder]): poucos ms, funciona em qualquer aparelho (o TwinLiteNet não deu 5 FPS no tablet).
  * Som na HandlerThread do [AdasAlert]; o resultado vai para a tela pelo [listener] (thread principal).
@@ -39,30 +39,18 @@ class AdasEngine(context: Context, val config: AdasConfig) {
     var listener: ((AdasState) -> Unit)? = null
 
     /**
-     * FCW. Chamar SEMPRE na thread do detector. [videoW]/[videoH] = tamanho do vídeo (as caixas vêm
-     * em frações); [egoKmh] = velocidade do seu carro (OBD ou GPS; null = desconhecida → não alerta).
+     * FCW. Chamar SEMPRE na thread do detector. [ego] = velocidade do seu carro (desconhecida = não alerta);
+     * [delayS] = atraso da imagem.
      */
-    fun onDetections(seen: List<Seen>, videoW: Int, videoH: Int, egoKmh: Float?, nowMs: Long) {
+    fun onObjects(objs: List<Tracked>, ego: EgoSpeed, delayS: Float, nowMs: Long) {
         if (!config.fcwOn) {
             if (fcwActive) { fcwActive = false; fcw.reset(); lastFcw = FcwResult.NONE; post() }
             return
         }
         fcwActive = true
         fcw.sensitivity = config.sensitivity
-        fcw.focalPx = config.calibrationFPx
-        // carro vindo de frente (contramão) não é alvo de colisão frontal: ignora
-        val boxes = seen.filter { !it.oncoming }.mapNotNull { s ->
-            val cls = when (s.kind) {
-                Kind.CAR -> FcwClass.CAR
-                Kind.TRUCK -> FcwClass.TRUCK
-                Kind.BUS -> FcwClass.BUS
-                Kind.MOTORCYCLE -> FcwClass.MOTORCYCLE
-                Kind.PERSON -> FcwClass.PERSON
-                Kind.BICYCLE -> null // fora da lista do briefing (COCO 0, 2, 3, 5, 7)
-            }
-            cls?.let { FcwBox(it, s.l, s.t, s.r, s.b) }
-        }
-        val r = fcw.update(boxes, videoW, videoH, egoKmh, nowMs)
+        fcw.delayS = delayS
+        val r = fcw.update(objs, ego, nowMs)
         r.sound?.let { alert.play(it, config.volume) }
         lastFcw = r
         post()
