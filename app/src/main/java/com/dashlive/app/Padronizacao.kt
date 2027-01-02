@@ -167,10 +167,11 @@ object StandardTexts {
 
         • Vídeo: vem da sua câmera 70mai pela rede Wi-Fi local. Não sai do aparelho.
         • Posição: para desenhar a rua real na Estrada, a posição do GPS é enviada aos servidores do OpenStreetMap (Overpass), junto com o pedido das ruas em volta. Com mapas offline baixados, a Estrada usa o mapa guardado e não precisa dessa consulta.
-        • Viagens: com a Estrada aberta, a viagem é gravada em CSV só no aparelho (pasta do app). Nada é enviado.
+        • Viagens: com a Estrada aberta, a viagem é gravada em CSV só no aparelho (pasta do app). Nada é enviado, nem para o backup do Google.
         • Diagnóstico e feedback: só saem do aparelho se você tocar em compartilhar/enviar, e vão para onde você escolher.
         • Atualização: consulta as Releases do GitHub (github.com/nabikendo/dashlive-70mai) quando há internet.
         • Backup das configurações: o JSON exportado não leva endereço da câmera, URL personalizada, adaptador OBD nem posição.
+        • Backup do Google: se estiver ligado no aparelho, leva só os ajustes do DashLive. Viagens, última posição, mapas e diagnóstico ficam de fora. Ao trocar de aparelho por cabo ou Wi-Fi, vai tudo.
         • Permissões: veja Ajustes → Permissões explicadas, com o porquê de cada uma.
     """.trimIndent()
 

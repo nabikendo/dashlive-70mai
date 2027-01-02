@@ -1312,9 +1312,7 @@ class MainActivity : AppCompatActivity() {
     /** Mapas offline (Ajustes → Mapas offline…). */
     private fun showOfflineMaps() {
         OfflineMapsDialog(this, cm, position = {
-            val la = prefs.getFloat("lastLat", Float.NaN); val lo = prefs.getFloat("lastLon", Float.NaN)
-            if (!la.isNaN()) la.toDouble() to lo.toDouble()
-            else if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            lastPosition.get() ?: if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
                 runCatching {
                     (lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER))
                         ?.let { it.latitude to it.longitude }
@@ -1544,6 +1542,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var dayCheckedAt = 0L
+    private val lastPosition by lazy { LastPosition(this) }
+    /** O sol está alto de verdade (hora e lugar), seja qual for o botão dia/noite da cena. */
+    @Volatile private var sunUp = true
 
     /**
      * Dia ou noite na cena 3D: "auto" usa a altura do sol na última posição do GPS (sem posição
@@ -1571,11 +1572,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateDay() {
         dayCheckedAt = SystemClock.elapsedRealtime()
         val mode = prefs.getString("roadDay", "auto")
-        val lat = prefs.getFloat("lastLat", Float.NaN)
-        val lon = prefs.getFloat("lastLon", Float.NaN)
-        val autoDay = if (!lat.isNaN() && !lon.isNaN()) Sun.isDay(lat.toDouble(), lon.toDouble(), System.currentTimeMillis())
-        else java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
-        val day = when (mode) { "day" -> true; "night" -> false; else -> autoDay }
+        sunUp = lastPosition.get()?.let { (lat, lon) -> Sun.isDay(lat, lon, System.currentTimeMillis()) }
+            ?: (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17)
+        val day = when (mode) { "day" -> true; "night" -> false; else -> sunUp }
         b.road3d.day = day
         applyNightDim()
         b.roadView.dayLabel = when (mode) {
@@ -1666,11 +1665,8 @@ class MainActivity : AppCompatActivity() {
     private var lastFixAt = 0L
     private val gpsListener = object : LocationListener {
         override fun onLocationChanged(loc: Location) {
-            // guarda a posição (dia/noite automático e, depois, o mapa) no máximo 1x por minuto
-            if (SystemClock.elapsedRealtime() - lastFixAt > 60_000 || prefs.getFloat("lastLat", Float.NaN).isNaN()) {
-                prefs.edit().putFloat("lastLat", loc.latitude.toFloat()).putFloat("lastLon", loc.longitude.toFloat()).apply()
-            }
             lastFixAt = SystemClock.elapsedRealtime()
+            lastPosition.save(loc.latitude, loc.longitude, lastFixAt)
             // rua real na Estrada 3D: posição (rumo só andando; parado o GPS inventa direção)
             val bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else null
             if (bearing != null) lastBearing = bearing
