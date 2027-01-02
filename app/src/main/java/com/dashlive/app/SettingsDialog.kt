@@ -20,7 +20,7 @@ import com.dashlive.app.adas.Sensitivity
  */
 internal class SettingsDialog(private val a: MainActivity) {
     private val prefs get() = a.prefs
-    private val config get() = a.adasConfig
+    private val config get() = a.config
     private var dialog: AlertDialog? = null
 
     /** Fecha os Ajustes e abre outra tela. */
@@ -35,7 +35,7 @@ internal class SettingsDialog(private val a: MainActivity) {
         for ((k, v) in a.aboutLines()) f.line("$k: $v")
         f.section("Mapa da Estrada")
         f.note("Guarde o mapa da sua cidade para ter a rua real sem internet (o tablet no carro fica no Wi-Fi da câmera).")
-        f.button("Mapas offline…", then { a.showOfflineMaps() })
+        f.button("Mapas offline…", then { a.road.showOfflineMaps() })
         val camera = camera(f)
         val screen = screen(f)
         val security = security(f)
@@ -46,7 +46,7 @@ internal class SettingsDialog(private val a: MainActivity) {
         f.buttons(listOf(
             "Carro (OBD2)…" to then { a.car.menu() },
             "Diagnóstico" to then { a.runDiagnostics() },
-            "Verificar atualização" to then { a.checkForUpdate(manual = true) },
+            "Verificar atualização" to then { a.checkForUpdate() },
             "Android Auto" to then { a.openAndroidAuto() },
         ))
         dialog = AlertDialog.Builder(a)
@@ -100,25 +100,25 @@ internal class SettingsDialog(private val a: MainActivity) {
 
     private fun diagnostics(f: Form): () -> Unit {
         f.section("Diagnóstico")
-        val record = f.check("Gravar diagnóstico (dados e fotos) para análise", a.vision.diag != null)
+        val record = f.check("Gravar diagnóstico (dados e fotos) para análise", a.road.vision.diag != null)
         f.note("Liga ao usar a Estrada. Guarda, a cada quadro, a fonte, a velocidade e os objetos vistos, e uma foto a cada 3 s. Fica na pasta do app (diagnostico).")
         return {
-            val diag = a.vision.diag
+            val diag = a.road.vision.diag
             if (record.isChecked && diag == null) {
-                a.vision.diag = DiagLog.start(a)
-                a.toast(if (a.vision.diag != null) "Diagnóstico ligado" else "Sem armazenamento para o diagnóstico")
+                a.road.vision.diag = DiagLog.start(a)
+                a.toast(if (a.road.vision.diag != null) "Diagnóstico ligado" else "Sem armazenamento para o diagnóstico")
             } else if (!record.isChecked && diag != null) {
                 a.toast("Diagnóstico salvo em: ${diag.path()}")
-                a.vision.diag = null
+                a.road.vision.diag = null
             }
         }
     }
 
     private fun camera(f: Form): () -> Unit {
         f.section("Câmera (avançado)")
-        val ip = f.field("IP da câmera (vazio = automático)", a.ip)
-        val url = f.field("URL RTSP personalizada (opcional)", a.customUrl)
-        val tcp = f.check("Forçar RTSP por TCP (use se a imagem não abrir)", a.forceTcp)
+        val ip = f.field("IP da câmera (vazio = automático)", a.source.ip)
+        val url = f.field("URL RTSP personalizada (opcional)", a.source.customUrl)
+        val tcp = f.check("Forçar RTSP por TCP (use se a imagem não abrir)", a.source.forceTcp)
         return { a.setCamera(ip.text.toString().trim(), url.text.toString().trim(), tcp.isChecked) }
     }
 
@@ -236,13 +236,13 @@ internal class SettingsDialog(private val a: MainActivity) {
 
     private fun open(id: String) {
         when (id) {
-            "cameras" -> a.pickCamera()
-            "estrada" -> a.openRoad()
-            "viagens" -> a.trips.show()
-            "mapas" -> a.showOfflineMaps()
+            "cameras" -> a.cameras.show()
+            "estrada" -> a.road.show()
+            "viagens" -> a.road.trips.show()
+            "mapas" -> a.road.showOfflineMaps()
             "obd" -> a.car.menu()
             "diagnostico" -> a.runDiagnostics()
-            "atualizar" -> a.checkForUpdate(manual = true)
+            "atualizar" -> a.checkForUpdate()
             "permissoes" -> a.info.permissions()
             "privacidade" -> a.info.privacy()
             "agradecimentos" -> a.info.credits()

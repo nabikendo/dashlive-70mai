@@ -35,9 +35,11 @@ class CarPanelTest {
         assertEquals("40", s.text(R.id.carFuel))
         // a mesma velocidade e as mesmas luzes na Estrada e nos avisos
         assertEquals(47f, s.road.speedKmh!!, 0f)
-        assertEquals(47f, s.activity.egoSpeed()!!, 0f)
+        assertEquals(47f, s.activity.road.speed()!!, 0f)
         assertTrue(s.road.turnLeft && !s.road.turnRight && s.road.lowBeam && !s.road.highBeam && s.road.lightsKnown)
-        assertTrue(car.fresh)
+        // enquanto o carro informa a velocidade, a do GPS não entra
+        s.gps(-30.0, -20.0, 60f, 0f)
+        assertEquals(47f, s.road.speedKmh!!, 0f)
 
         // farol alto: a mensagem dele chega à parte
         car.onData(ObdManager.Data(speed = 47, lights = true, bodyAt = s.now, highBeam = true, beamsAt = s.now))
@@ -48,7 +50,9 @@ class CarPanelTest {
         s.advance(12_000)
         car.onData(ObdManager.Data(left = true, lights = true, bodyAt = old, highBeam = true, beamsAt = old))
         assertFalse(s.road.turnLeft || s.road.lowBeam || s.road.highBeam || s.road.lightsKnown)
-        assertFalse("a velocidade já era velha", car.fresh)
+        // o carro parou de informar a velocidade: volta a valer a do GPS
+        s.gps(-30.0, -20.0, 60f, 0f)
+        assertEquals(60f, s.road.speedKmh!!, 0.1f)
         s.close()
     }
 

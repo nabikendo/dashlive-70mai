@@ -44,12 +44,7 @@ internal class CarPanel(
     )
 
     private var obd: ObdManager? = null
-    private var speedAt = 0L
-    /** As luzes de agora; o aviso de saída de faixa lê na thread do detector. */
-    @Volatile var lights = Lights(); private set
-
-    /** Há velocidade do OBD dos últimos 3 s: ela tem prioridade sobre o GPS. */
-    val fresh: Boolean get() = speedAt > 0 && SystemClock.elapsedRealtime() - speedAt < 3000
+    private var lights = Lights()
 
     private var address: String
         get() = prefs.getString("obdAddr", "")!!
@@ -80,7 +75,6 @@ internal class CarPanel(
     fun stop() {
         obd?.stop()
         obd = null
-        speedAt = 0L
         handler.removeCallbacks(blink)
         b.carLights.visibility = View.GONE
         show(Lights())
@@ -112,10 +106,7 @@ internal class CarPanel(
         b.carFuel.text = d.fuel?.toString() ?: "--"
         b.carVolts.text = d.volts?.let { "%.1f V".format(it) } ?: ""
         val now = SystemClock.elapsedRealtime()
-        if (d.speed != null) {
-            speedAt = now
-            onSpeed(d.speed.toFloat())
-        }
+        if (d.speed != null) onSpeed(d.speed.toFloat())
         // Setas e faróis (Ford Ka). A 0x3B3 chega ~2x/s e manda no liga/desliga; a 0x3C3 (a cada ~3 s)
         // só diz se é farol baixo ou alto. Mensagem velha (escuta perdida, ignição desligada) = apagado.
         val bodyOk = d.bodyAt > 0 && now - d.bodyAt < 3000

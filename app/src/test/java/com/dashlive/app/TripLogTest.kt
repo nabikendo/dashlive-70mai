@@ -60,6 +60,17 @@ class TripLogTest {
         f.delete()
     }
 
+    @Test fun gpsDeUmPorSegundoNaoPerdePontos() {
+        val f = File.createTempFile("viagem_teste", ".csv")
+        val r = TripRecorder(f, startMs = 0L)
+        var t = 0L
+        for (i in 0 until 60) { r.add(t, -10.0, -48.0, 10f, 0f); t += if (i % 2 == 0) 985L else 1015L }
+        for (i in 0 until 20) { r.add(t, -10.0, -48.0, 10f, 0f); t += 500L } // GPS de 2 por segundo: um sim, um não
+        r.stop()
+        assertEquals(60 + 10, TripLog.parse(f.readText()).size)
+        f.delete()
+    }
+
     @Test fun summaryTextIsReadable() {
         val s = TripLog.Summary(distanceM = 12_400.0, movingMs = 600_000L, stoppedMs = 180_000L, avgKmh = 45.2f, maxKmh = 80f)
         assertEquals("12,4 km • média 45 km/h • parado 3 min", TripLog.summaryText(s))

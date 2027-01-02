@@ -29,19 +29,19 @@ class MainScreenTripTest {
     @Test fun aReproducaoContinuaDepoisDeSairEVoltar() {
         val f = savedTrip()
         val s = MainScreen()
-        s.activity.trips.start(f)
+        s.activity.road.trips.start(f)
         s.advance(20_000)
         assertEquals(36f, s.road.speedKmh!!, 0.1f)
         assertFalse("o GPS não entra na reprodução", s.gpsRequested)
         s.leave(); s.advance(600_000); s.comeBack() // 10 min em outro app
         s.advance(5_000)
-        assertTrue("a reprodução parou", s.activity.trips.replaying)
+        assertTrue("a reprodução parou", s.activity.road.trips.replaying)
         assertEquals("a velocidade não anda", 36f, s.road.speedKmh!!, 0.1f)
         assertFalse("o GPS voltou no meio da reprodução", s.gpsRequested)
         s.advance(90_000) // 115 s de 120
-        assertTrue("o tempo fora do app contou", s.activity.trips.replaying)
+        assertTrue("o tempo fora do app contou", s.activity.road.trips.replaying)
         s.advance(6_000)
-        assertFalse("não acabou", s.activity.trips.replaying)
+        assertFalse("não acabou", s.activity.road.trips.replaying)
         s.close()
     }
 
@@ -49,9 +49,9 @@ class MainScreenTripTest {
         val f = savedTrip()
         val s = MainScreen()
         assertTrue(s.gpsRequested)
-        s.activity.trips.start(f)
+        s.activity.road.trips.start(f)
         s.advance(5_000)
-        s.activity.trips.stop()
+        s.activity.road.trips.stop()
         assertTrue("a Estrada ficou sem GPS", s.gpsRequested)
         assertNull("velocidade da viagem na tela", s.road.speedKmh)
         s.gps(-30.0, -20.0, 54f, 90f)
@@ -63,9 +63,9 @@ class MainScreenTripTest {
     @Test fun naReproducaoOAvisoDeColisaoNaoUsaAVelocidadeDaViagem() {
         val f = savedTrip()
         val s = MainScreen()
-        s.activity.trips.start(f)
+        s.activity.road.trips.start(f)
         s.advance(5_000)
-        assertNull(s.activity.egoSpeed())
+        assertNull(s.activity.road.speed())
         s.close()
     }
 
@@ -87,11 +87,11 @@ class MainScreenTripTest {
     @Test fun fecharAEstradaParaAReproducao() {
         val f = savedTrip()
         val s = MainScreen()
-        s.activity.trips.start(f)
+        s.activity.road.trips.start(f)
         s.advance(2_000)
         s.activity.findViewById<android.view.View>(R.id.btnRoad).performClick()
         s.advance(500)
-        assertFalse(s.activity.trips.replaying)
+        assertFalse(s.activity.road.trips.replaying)
         assertFalse("sem Estrada e sem ADAS o GPS fica desligado", s.gpsRequested)
         s.close()
     }

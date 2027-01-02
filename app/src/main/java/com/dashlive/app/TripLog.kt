@@ -127,9 +127,10 @@ object TripLog {
 }
 
 /**
- * Grava pontos numa viagem nova, no máximo um por [minGapMs] (1 s). Quem chama decide quando parar.
+ * Grava pontos numa viagem nova, cerca de um por segundo. Quem chama decide quando parar.
+ * O GPS de 1 Hz adianta e atrasa alguns ms: com [minGapMs] de 1 s cravado, metade dos pontos se perderia.
  */
-class TripRecorder(val file: File, private val startMs: Long, private val minGapMs: Long = 1000L) {
+class TripRecorder(val file: File, private val startMs: Long, private val minGapMs: Long = 800L) {
     private var out: BufferedWriter? = file.bufferedWriter().also { it.write(TripLog.HEADER); it.newLine() }
     private var last = Long.MIN_VALUE
     /** Quantos pontos já foram gravados. */
