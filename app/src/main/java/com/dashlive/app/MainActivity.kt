@@ -226,10 +226,8 @@ class MainActivity : AppCompatActivity() {
     private var rearPath: String
         get() = prefs.getString("rearPath", SOURCES[1].second)!!
         set(v) = prefs.edit().putString("rearPath", v).apply()
-    /** Lente do vídeo ao vivo: a câmera tem um vídeo só e troca a lente por comando (ver CameraApi). */
-    private var rearLens: Boolean
-        get() = prefs.getBoolean("rearLens", false)
-        set(v) = prefs.edit().putBoolean("rearLens", v).apply()
+    /** Lente do vídeo ao vivo: frontal, traseira ou as duas se revezando (criado no onCreate). */
+    internal lateinit var lens: LensControl
     /**
      * Segunda câmera ao lado: DESLIGADA de vez (23/11/2026). A A200 manda um vídeo por vez — com duas
      * sessões, uma fica sem imagem —, então a opção saiu dos Ajustes. O código do 2º vídeo fica parado.
@@ -244,40 +242,6 @@ class MainActivity : AppCompatActivity() {
     private var autoRearHold: Int
         get() = prefs.getInt("autoRearHold", 3)
         set(v) = prefs.edit().putInt("autoRearHold", v).apply()
-    /** A câmera de ré está ativa agora por causa da seta (não muda a escolha salva em Câmeras). */
-    private var autoRearActive = false
-    /** Alternância frontal/traseira ligada e intervalo em segundos (sem reconectar). */
-    private var altLens: Boolean
-        get() = prefs.getBoolean("altLens", false)
-        set(v) = prefs.edit().putBoolean("altLens", v).apply()
-    private var altSeconds: Int
-        get() = prefs.getInt("altSeconds", 5)
-        set(v) = prefs.edit().putInt("altSeconds", v).apply()
-    /** Lente que a alternância está mostrando agora (true = traseira). */
-    private var altPhase = false
-    /** Lente que a câmera deve ter agora: a escolhida em Câmeras ou a de ré pela seta. */
-    private val rearNow: Boolean get() = rearLens || autoRearActive || (altLens && altPhase)
-
-    /** Troca a lente pela seta (sem mudar a escolha salva). Desligar volta para a lente escolhida. */
-    private fun setAutoRear(on: Boolean) {
-        if (autoRearActive == on) return
-        autoRearActive = on
-        val ip = camIp
-        val rear = rearNow
-        Thread { CameraApi.setLens(ip, rear) }.start()
-        b.roadView.rearView = rear
-        restartDetect()
-    }
-
-    /** Chamado quando a seta liga ou desliga (OBD2). Ao apagar, espera o tempo escolhido. */
-    private fun onTurnSignal(active: Boolean) {
-        if (!autoRearOn) return
-        handler.removeCallbacks(autoRearOff)
-        if (active) setAutoRear(true)
-        else if (autoRearActive) handler.postDelayed(autoRearOff, autoRearHold * 1000L)
-    }
-
-    private val autoRearOff = Runnable { if (!turnL && !turnR) setAutoRear(false) }
     private var forceTcp: Boolean
         get() = prefs.getBoolean("tcp", false)
         set(v) = prefs.edit().putBoolean("tcp", v).apply()
@@ -310,6 +274,11 @@ class MainActivity : AppCompatActivity() {
         for (i in 0 until b.dock.childCount) (b.dock.getChildAt(i) as? LinearLayout)?.let { dockFeel(it) }
         for (i in 0 until b.sideActions.childCount) (b.sideActions.getChildAt(i) as? LinearLayout)?.let { dockFeel(it) }
 
+        lens = LensControl(
+            prefs, worker = java.util.concurrent.Executors.newSingleThreadExecutor(),
+            command = { rear -> val ip = camIp; val net = wifiNetwork; { CameraApi.setLens(ip, rear, net) } },
+            onSwitch = ::onLensSwitch,
+        )
         b.btnChannel.setOnClickListener { pickCamera() }
         b.rearCard.setOnClickListener { pickSource(main = false) }
         b.rearTexture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -455,6 +424,7 @@ class MainActivity : AppCompatActivity() {
         roadDetector?.close()
         roadDetector = null
         detectExec.shutdown()
+        lens.close()
         trips.close()
     }
 
@@ -478,15 +448,10 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         visible = false
+        playGen++ // um início que ainda esperava a câmera não pode abrir o vídeo com o app fechado
         trips.onStop()
         handler.removeCallbacksAndMessages(null)
-        // a câmera guarda a última lente: se a de ré estava ligada pela seta, volta a escolhida
-        if (autoRearActive) {
-            autoRearActive = false
-            val ip = camIp
-            val rear = rearNow
-            Thread { CameraApi.setLens(ip, rear) }.start()
-        }
+        lens.stop()
         releasePlayer()
         syncGps()
         stopObd()
@@ -566,6 +531,8 @@ class MainActivity : AppCompatActivity() {
                     cm.bindProcessToNetwork(null)
                     handler.post {
                         handler.removeCallbacksAndMessages(RETRY)
+                        lens.available = false
+                        lens.stop()
                         releasePlayer()
                         setState(
                             State.ERROR, "Câmera desconectada",
@@ -604,6 +571,8 @@ class MainActivity : AppCompatActivity() {
         wifiNetwork = null
         cm.bindProcessToNetwork(null)
         handler.removeCallbacksAndMessages(RETRY)
+        lens.available = false // nesta rede 192.168.0.1 pode ser outro aparelho
+        lens.stop()
         releasePlayer()
         setState(
             State.ERROR, "Fora do Wi-Fi da câmera",
@@ -634,22 +603,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPlayback() {
         handler.removeCallbacksAndMessages(RETRY)
+        if (!visible) return
         if (offCameraWifi && !phoneCamMode) return // espera o Wi-Fi da câmera voltar (onAvailable)
         releasePlayer()
+        lens.available = !phoneCamMode && customUrl.isBlank()
         if (phoneCamMode) { startPhoneCam(); return }
         sawVideo = false
         val gen = ++playGen
         if (customUrl.isNotBlank()) { startStreams(); return }
         // Garante a lente escolhida (o app oficial pode ter trocado) antes de abrir o vídeo
         setState(State.CONNECTING, "Conectando", "${lensName()} • $camIp")
-        val ip = camIp
-        val rear = rearNow
-        Thread {
-            CameraApi.setLens(ip, rear)
-            runOnUiThread { if (gen == playGen) startStreams() }
-        }.start()
-        // alternância ligada: retoma o revezamento (ex.: depois de voltar ao app)
-        if (altLens && !roadMode) { handler.removeCallbacks(altTick); handler.postDelayed(altTick, altSeconds * 1000L) }
+        lens.start { if (gen == playGen) startStreams() }
     }
 
     private fun startStreams() {
@@ -679,10 +643,10 @@ class MainActivity : AppCompatActivity() {
             if (rearOff) "Alternar frontal e traseira (traseira desconectada)" else "Alternar frontal e traseira",
         )
         val cur = when {
-            altLens -> 4
             phoneCamMode -> 3
+            lens.alternating -> 4
             customUrl.isNotBlank() -> -1
-            rearLens -> 1
+            lens.chosenRear -> 1
             else -> 0
         }
         AlertDialog.Builder(this)
@@ -693,10 +657,9 @@ class MainActivity : AppCompatActivity() {
                 if (rearOff && (which == 1 || which == 4)) { toast("A câmera traseira não está conectada na A200"); return@setSingleChoiceItems }
                 if (which == 3) { usePhoneCam(); return@setSingleChoiceItems }
                 if (which == 4) { pickAltInterval(); return@setSingleChoiceItems }
-                stopAlternating()
                 // sai da câmera do celular, se estava nela
                 if (phoneCamMode) { phoneCamMode = false; prefs.edit().putBoolean("phoneCamTest", false).apply() }
-                rearLens = which == 1
+                lens.choose(rear = which == 1)
                 customUrl = ""
                 refreshInfo()
                 startPlayback()
@@ -711,50 +674,31 @@ class MainActivity : AppCompatActivity() {
     private fun pickAltInterval() {
         val secs = intArrayOf(3, 5, 10)
         val names = secs.map { "a cada $it s" }.toTypedArray()
-        val cur = secs.indexOf(altSeconds).coerceAtLeast(0)
+        val cur = secs.indexOf(lens.altSeconds).coerceAtLeast(0)
         AlertDialog.Builder(this)
             .setTitle("Alternar frontal e traseira")
             .setSingleChoiceItems(names, cur) { d, which ->
                 d.dismiss()
-                altSeconds = secs[which]
-                startAlternating()
+                startAlternating(secs[which])
             }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
-    /** Liga a alternância: a frente e a traseira se revezam na mesma transmissão. Não funciona na Estrada. */
-    private fun startAlternating() {
+    /** Liga a alternância: a frente e a traseira se revezam na mesma transmissão, também com a Estrada. */
+    private fun startAlternating(seconds: Int) {
         if (phoneCamMode || customUrl.isNotBlank()) { toast("Alternância só com a A200 (sem Endereço personalizado)"); return }
-        altLens = true
-        altPhase = rearLens
+        lens.alternate(seconds)
         refreshInfo()
         startPlayback() // a transmissão começa na lente escolhida; depois a alternância segue
-        handler.removeCallbacks(altTick)
-        handler.postDelayed(altTick, altSeconds * 1000L)
+        if (adasOn) toast("Os avisos de colisão e de faixa só funcionam enquanto a frontal está na tela.")
     }
 
-    /** Desliga a alternância e volta para a lente salva em Câmeras. */
-    private fun stopAlternating() {
-        if (!altLens) return
-        altLens = false
-        handler.removeCallbacks(altTick)
-        val ip = camIp
-        val rear = rearNow
-        Thread { CameraApi.setLens(ip, rear) }.start()
-        refreshInfo()
-    }
-
-    /** Troca de lente a cada [altSeconds] s, sem reconectar. */
-    private val altTick = object : Runnable {
-        override fun run() {
-            if (!altLens) return
-            altPhase = !altPhase
-            val ip = camIp
-            val rear = altPhase
-            Thread { CameraApi.setLens(ip, rear) }.start()
-            handler.postDelayed(this, altSeconds * 1000L)
-        }
+    /** A lente vai mudar: o que a outra viu não vale mais para os avisos. */
+    private fun onLensSwitch() {
+        if (roadDemo) return
+        b.adasOverlay.show(AdasState.NONE)
+        detectExec.execute { adas?.reset() }
     }
 
     /** Troca para a câmera traseira do celular (teste); a escolha fica salva até voltar para a A200. */
@@ -776,35 +720,32 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             if (phoneCamMode || customUrl.isNotBlank() || offCameraWifi) return
             val ip = camIp
+            val stamp = lens.stamp()
             Thread {
                 val st = CameraApi.dvrState(ip)
-                runOnUiThread { applyDvr(st) }
+                runOnUiThread { applyDvr(st, stamp) }
             }.start()
             handler.postDelayed(this, 10_000L)
         }
     }
 
-    /** Mostra se a câmera está gravando e corrige a lente se ela estiver diferente da escolhida. */
-    private fun applyDvr(st: CameraApi.DvrState?) {
+    /** Mostra se a câmera está gravando e confere a lente ([stamp] = [LensControl.stamp] antes de perguntar). */
+    private fun applyDvr(st: CameraApi.DvrState?, stamp: Int = -1) {
         dvr = st
         b.liveText.text = when {
             st == null -> "AO VIVO"
             !st.recording -> "AO VIVO • SEM GRAVAR"
             else -> "AO VIVO • REC"
         }
-        // o app oficial (ou outro aparelho) trocou a lente: volta para a escolhida no DashLive.
-        // Na alternância a lente muda de propósito; sem traseira conectada não há o que trocar.
-        if (st != null && !altLens && st.rearConnected && st.rearActive != rearNow) {
-            val ip = camIp
-            val rear = rearNow
-            android.util.Log.i("DashLive", "lente diferente na câmera; voltando para a ${if (rear) "traseira" else "frontal"}")
-            Thread { CameraApi.setLens(ip, rear) }.start()
-        }
+        if (st == null) return
+        // o app oficial (ou outro aparelho) pode ter trocado a lente: volta para a do DashLive
+        lens.rearConnected = st.rearConnected
+        lens.onCameraState(st.rearActive, stamp)
     }
 
     private fun lensName() = when {
-        altLens -> "Alternando frontal e traseira (a cada $altSeconds s)"
-        rearLens -> "Traseira"
+        lens.alternating -> "Alternando frontal e traseira (a cada ${lens.altSeconds} s)"
+        lens.chosenRear -> "Traseira"
         else -> "Frontal"
     }
 
@@ -1337,7 +1278,7 @@ class MainActivity : AppCompatActivity() {
             }
             autoRearOn = autoRearBox.isChecked
             autoRearHold = holdIds.entries.firstOrNull { it.value == holdGroup.checkedRadioButtonId }?.key ?: 3
-            if (!autoRearOn && autoRearActive) setAutoRear(false)
+            lens.onAutoRearChanged()
             syncGps()
             restartDetect()
         }
@@ -1573,15 +1514,11 @@ class MainActivity : AppCompatActivity() {
         restartDetect()
     }
 
-    /**
-     * Liga/desliga o laço de detecção: roda com a Estrada aberta OU com o ADAS ligado, só com a
-     * lente frontal (a demo roda com qualquer lente). Sem ADAS, limpa o aviso da tela.
-     */
+    /** Liga o laço de detecção com a Estrada aberta ou com o ADAS ligado; sem ADAS, limpa o aviso da tela. */
     private fun restartDetect() {
         handler.removeCallbacks(detectTick)
-        // ADAS (FCW/LDW) só com a lente frontal; a Estrada roda também com a de ré
-        if (roadMode || (adasOn && (!rearNow || roadDemo))) handler.post(detectTick)
-        if (!adasOn || (rearNow && !roadDemo)) {
+        if (roadMode || adasOn) handler.post(detectTick)
+        if (!adasOn) {
             b.adasOverlay.show(AdasState.NONE)
             detectExec.execute { adas?.reset() }
         }
@@ -1919,7 +1856,7 @@ class MainActivity : AppCompatActivity() {
         val wasTurning = turnL || turnR
         turnL = left
         turnR = right
-        if (wasTurning != (left || right)) onTurnSignal(left || right)
+        if (wasTurning != (left || right)) lens.onTurnSignal(left || right)
         b.carLowBeam.alpha = if (low) 1f else LIGHT_OFF
         b.carHighBeam.alpha = if (high) 1f else LIGHT_OFF
         if (!roadDemo) {
@@ -2073,6 +2010,10 @@ class MainActivity : AppCompatActivity() {
         if (heat >= 3 && (++thermalTick % (if (heat >= 4) 4 else 2)) != 0) return
         // modo economia: metade dos quadros de detecção (o vídeo continua igual)
         if (prefs.getBoolean("economyMode", false) && (++economyTick % 2) != 0) return
+        // de que lente é o quadro: a de ré não alimenta FCW/LDW, e logo depois de uma troca não se sabe
+        val rearFrame = lens.rearFrame ?: return
+        val front = lens.frontSure
+        if (!roadMode && !front) return
         if (!useNative || !detecting.compareAndSet(false, true)) return
         val tv = b.textureView
         if (!tv.isAvailable || tv.width == 0 || tv.height == 0 || videoW <= 0 || videoH <= 0) {
@@ -2098,7 +2039,6 @@ class MainActivity : AppCompatActivity() {
         val bmp: Bitmap? = if (raw != null && phoneCamMode && phoneRot != 0) rotateBitmap(raw, phoneRot) else raw
         if (bmp == null) { detecting.set(false); return }
         val vw = videoW; val vh = videoH
-        val rearFrame = rearNow // lente deste quadro: a de ré não alimenta FCW/LDW
         val diagSource = if (phoneCamMode) "celular" else "a200-" + (if (rearFrame) "traseira" else "frontal")
         // Build de teste: guarda o primeiro quadro que o detector recebe, para conferir o recorte
         val dump = BuildConfig.DEBUG && dumpNextFrame
@@ -2112,7 +2052,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val det = roadDetector ?: RoadDetector(this).also { roadDetector = it }
                 // LDW: mesmo quadro, detecção de faixa sem modelo (funciona mesmo sem o detector)
-                if (!rearFrame) adas?.onFrame(bmp, egoSpeed(), turnL, turnR, SystemClock.uptimeMillis())
+                if (front) adas?.onFrame(bmp, egoSpeed(), turnL, turnR, SystemClock.uptimeMillis())
                 if (!det.available) {
                     if (roadMode) runOnUiThread { b.roadView.message = det.error ?: "Detecção indisponível" }
                     return@execute
@@ -2121,7 +2061,7 @@ class MainActivity : AppCompatActivity() {
                 val now = SystemClock.uptimeMillis()
                 diagLog?.frame(SystemClock.elapsedRealtime(), diagSource, egoSpeed(), seen, bmp)
                 // FCW na mesma thread, mesmo quadro, mesma inferência (o FcwLogic é só conta)
-                if (!rearFrame) adas?.onDetections(seen, vw, vh, egoSpeed(), now)
+                if (front) adas?.onDetections(seen, vw, vh, egoSpeed(), now)
                 if (now - detSecStart > 1000) { detFps = detCount; detCount = 0; detSecStart = now }
                 detCount++
                 if (roadMode) runOnUiThread {

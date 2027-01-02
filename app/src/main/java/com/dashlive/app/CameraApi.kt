@@ -38,10 +38,13 @@ object CameraApi {
         return false
     }
 
-    /** Pede a lente do vídeo ao vivo. Devolve true se a câmera respondeu ResultCode 0. */
-    fun setLens(ip: String, rear: Boolean): Boolean = try {
-        val c = URL("http://$ip/cgi-bin/setwifistream.cgi?&-sensor=${if (rear) 1 else 0}")
-            .openConnection() as HttpURLConnection
+    /**
+     * Pede a lente do vídeo ao vivo. Devolve true se a câmera respondeu ResultCode 0. [network] = o Wi-Fi
+     * da câmera: ao sair do app o processo é solto dele antes de o pedido sair.
+     */
+    fun setLens(ip: String, rear: Boolean, network: Network? = null): Boolean = try {
+        val url = URL("http://$ip/cgi-bin/setwifistream.cgi?&-sensor=${if (rear) 1 else 0}")
+        val c = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
         c.connectTimeout = 2000
         c.readTimeout = 2500
         val body = c.inputStream.bufferedReader().use { it.readText() }
