@@ -48,7 +48,7 @@ object SettingsBackup {
         "adas_sensitivity" to "s", "adas_volume" to "i", "adas_frame_skip" to "i",
         "adas_calibration_f_px" to "f", "adas_calibration_x_offset" to "f",
         // padronização
-        "refreshRate" to "i", "economyMode" to "b", "dynamicTheme" to "b",
+        "refreshRate" to "i", "economyMode" to "b", "dynamicTheme" to "b", "liquidGlass" to "b",
         "screenPrivacy" to "b", "vibrateButtons" to "b", "biometricLock" to "b",
         "autoUpdateCheck" to "b", "language" to "s",
     )
@@ -117,14 +117,14 @@ object SettingsSearch {
         Entry("obd", "Carro (OBD2)", "elm327 bluetooth velocidade rpm adaptador"),
         Entry("diagnostico", "Diagnóstico da câmera", "teste rtsp portas relatorio compartilhar"),
         Entry("atualizar", "Verificar atualização", "versao nova baixar instalar github"),
-        Entry("tela", "Tela: 90/120 FPS, economia, tema", "fps hz taxa atualizacao brilho economia bateria tema dinamico cor"),
+        Entry("tela", "Tela: 90/120 FPS, economia, tema, vidro", "fps hz taxa atualizacao brilho economia bateria tema dinamico cor vidro glass liquidglass"),
         Entry("privacidade-tela", "Privacidade na tela", "flag secure captura gravacao tela"),
         Entry("biometria", "Trava com biometria", "digital rosto senha bloqueio seguranca"),
         Entry("backup", "Backup das configurações", "exportar importar json restaurar"),
         Entry("idioma", "Idioma", "portugues english lingua"),
         Entry("permissoes", "Permissões explicadas", "camera localizacao bluetooth gps porque"),
         Entry("privacidade", "Privacidade", "dados posicao overpass servidor conta"),
-        Entry("agradecimentos", "Agradecimentos", "creditos licencas kenney osm filament"),
+        Entry("agradecimentos", "Agradecimentos", "creditos licencas kenney osm filament liquidglass"),
         Entry("novidades", "Novidades desta versão", "whats new mudancas versao"),
         Entry("feedback", "Enviar feedback", "erro problema sugestao issue github"),
         Entry("compartilhar", "Compartilhar o app", "indicar enviar amigo"),
@@ -180,6 +180,7 @@ object StandardTexts {
         • Ruas e mapa: © colaboradores do OpenStreetMap (ODbL), via Overpass e Nominatim.
         • Detecção de veículos: EfficientDet-Lite0 (Apache 2.0), TensorFlow Lite Task Library.
         • Estrada 3D: Filament, do Google (Apache 2.0).
+        • Vidro dos cartões: LiquidGlass (Apache 2.0), com Jetpack Compose (Apache 2.0).
         • Vídeo reserva: Media3/ExoPlayer (Apache 2.0).
         • Android Auto no tablet: Open Headunit, app separado (AGPL) — o DashLive só o abre, não o inclui.
         • DashLive: licença MIT. Código em github.com/nabikendo/dashlive-70mai.

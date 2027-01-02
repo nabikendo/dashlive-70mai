@@ -718,7 +718,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
 
     private fun destroyGroup(e: Engine) {
         for (o in mapGroup) when (o) {
-            is Int -> { scene.removeEntity(o); e.destroyEntity(o); EntityManager.get().destroy(o) }
+            is Int -> { scene.remove(o); e.destroyEntity(o); EntityManager.get().destroy(o) }
             is VertexBuffer -> e.destroyVertexBuffer(o)
             is IndexBuffer -> e.destroyIndexBuffer(o)
         }
@@ -762,7 +762,7 @@ class Road3DView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) 
         val c = cor ?: return
         val m = osm ?: return
         destroyGroup(e)
-        for (ent in genericEnts) scene.removeEntity(ent)
+        for (ent in genericEnts) scene.remove(ent)
         if (roadRoot == 0) {
             roadRoot = newEntity()
             e.transformManager.create(roadRoot)

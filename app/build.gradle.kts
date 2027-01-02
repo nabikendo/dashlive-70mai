@@ -9,7 +9,12 @@ val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toInt(
 
 android {
     namespace = "com.dashlive.app"
-    compileSdk = 34
+    // LiquidGlass 2.0.0 declara minCompileSdk 37.1 no AAR; targetSdk continua 34
+    // de propósito nesta rodada (subir o target muda comportamento no Android novo
+    // e é decisão separada, com teste no carro).
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.dashlive.app"
@@ -56,13 +61,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     // O modelo de detecção precisa ficar sem compressão dentro do APK
     androidResources { noCompress += "tflite" }
     buildFeatures {
         viewBinding = true
         buildConfig = true
     }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 dependencies {
@@ -72,9 +80,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.core:core-ktx:1.13.1")
-    // Trava opcional com biometria (padronização). 1.1.0: compatível com o teto
-    // AGP 8.5.2/Kotlin 1.9.24/compileSdk 34 do Filament; AppCompatActivity já é
-    // FragmentActivity, então não precisa de Compose nem de remendo.
+    // Trava opcional com biometria (padronização). AppCompatActivity já é
+    // FragmentActivity, então não precisa de remendo.
     implementation("androidx.biometric:biometric:1.1.0")
     // Detecção de carros, pessoas etc. no próprio tablet (simulação da estrada)
     implementation("org.tensorflow:tensorflow-lite-task-vision:0.4.4")
@@ -82,10 +89,21 @@ dependencies {
     // Mesma versão da tensorflow-lite-api que a Task Library puxa. Não é LiteRT (ver CLAUDE.md, pendência #5).
     debugImplementation("org.tensorflow:tensorflow-lite:2.13.0")
     // Estrada 3D noturna (motor 3D do Google + modelos .glb da Kenney, CC0, em assets/road3d)
-    // 1.74.0: a última que compila com compileSdk 34 / Kotlin 1.9 (a 1.76+ exige Kotlin 2.4 e Android 37)
-    val filament = "1.74.0"
+    // 1.82.0: mesma biblioteca, versão que acompanha a toolchain nova (o AAR declara
+    // minCompileSdk 37 e puxa kotlin-stdlib 2.4; a 1.74.0 era o teto da toolchain antiga
+    // AGP 8.5.2/Kotlin 1.9/compileSdk 34). Estrada 3D precisa de teste real depois disto.
+    val filament = "1.82.0"
     implementation("com.google.android.filament:filament-android:$filament")
     implementation("com.google.android.filament:gltfio-android:$filament")
+
+    // LiquidGlass 2.0 (shayann07/liquidglass, Apache 2.0): vidro nos cartões do painel
+    // lateral, desligável em Ajustes. O LiquidGlassView hospeda os filhos num ComposeView,
+    // então o Compose 1.13 entra no APK mesmo com a tela em Views; nenhuma permissão nova.
+    // Só os cartões de estado/carro usam vidro: vídeo, Estrada e barra lateral ficam fora
+    // (superfície de vídeo/3D não entra no hospedeiro do Compose).
+    implementation("dev.shayxo.liquidglass:liquidglass:2.0.0")
+    // ComponentActivity atual para o ComposeView interno (mesma versão do spike do PR #5).
+    implementation("androidx.activity:activity:1.13.1")
 
     testImplementation("junit:junit:4.13.2")
     // o org.json do Android não funciona nos testes do PC (OsmMapTest lê JSON do OpenStreetMap)
