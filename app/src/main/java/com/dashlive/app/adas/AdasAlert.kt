@@ -50,7 +50,7 @@ class AdasAlert(context: Context) {
         }
     }
 
-    /** Limite de velocidade passado = 1 bipe; radar à frente = 2 bipes curtos; o carro da frente andou = 2 agudos. */
+    /** Limite de velocidade passado = 1 bipe; radar à frente = 2 curtos; o carro da frente andou = 2 agudos; aviso do carro = 1 grave. */
     fun play(beep: Beep, volume: Int) {
         h.post {
             if (volume <= 0 || audio?.ringerMode == AudioManager.RINGER_MODE_SILENT) return@post
@@ -62,6 +62,7 @@ class AdasAlert(context: Context) {
                     h.postDelayed({ tone?.startTone(ToneGenerator.TONE_PROP_BEEP2, 120) }, 220)
                 }
                 Beep.LEAD_MOVED -> g.startTone(ToneGenerator.TONE_PROP_ACK, 300)
+                Beep.CAR -> g.startTone(ToneGenerator.TONE_PROP_NACK, 500)
             }
         }
     }

@@ -35,6 +35,9 @@ class RoadLayoutTest {
         "curva" to { it.overlay.notice = Notice(Notice.Kind.CURVE_LEFT, "Curva fechada à esquerda", "em 200 m", urgent = true) },
         "pare" to { it.overlay.notice = Notice(Notice.Kind.STOP, "PARE", "placa à frente", urgent = true) },
         "limite" to { it.overlay.notice = Notice(Notice.Kind.OVER_LIMIT, "Acima do limite", "Máximo 110 km/h", urgent = true) },
+        "motor" to { it.overlay.notice = Notice(Notice.Kind.ENGINE, "Motor muito quente: 117 °C", "Pare em lugar seguro e desligue", urgent = true) },
+        "bateria" to { it.overlay.notice = Notice(Notice.Kind.BATTERY, "Bateria não está carregando", "12,1 V com o motor ligado", urgent = true) },
+        "tanque" to { it.overlay.notice = Notice(Notice.Kind.FUEL, "Tanque baixo: 12%") },
         "lombada" to { it.overlay.notice = Notice(Notice.Kind.BUMP, "Lombada em 120 m") },
         "colisao" to { it.overlay.show(crash(FcwLevel.INFO)) },
         "freie" to { it.overlay.show(crash(FcwLevel.CRITICAL)) },
@@ -56,7 +59,7 @@ class RoadLayoutTest {
         }
     }
 
-    private fun check(name: String, style: String, fullscreen: Boolean, live: Boolean) {
+    private fun check(style: String, fullscreen: Boolean, live: Boolean) {
         val s = MainScreen(prefs = mapOf("roadStyle" to style))
         if (fullscreen) s.activity.findViewById<View>(R.id.btnFullscreen).performClick()
         val status = s.activity.findViewById<TextView>(R.id.overlay)
@@ -80,24 +83,24 @@ class RoadLayoutTest {
             s.overlay.notice = null
             s.overlay.show(AdasState.NONE)
             set(s)
-            s.save("avisos_${name}_${style}_${if (fullscreen) "cheia" else "normal"}_${if (live) "vivo" else "fora"}_$case")
+            s.draw()
             val boxes = s.boxes()
             assertEquals("$case: o aviso", case != "nada", "aviso" in boxes)
             val list = boxes.toList()
             for (i in list.indices) for (j in i + 1 until list.size) {
                 val (a, ra) = list[i]; val (b, rb) = list[j]
-                assertTrue("$name, $style, tela cheia=$fullscreen, $case: $a $ra por cima de $b $rb", !RectF.intersects(ra, rb))
+                assertTrue("$case: $a $ra por cima de $b $rb", !RectF.intersects(ra, rb))
             }
         }
         s.close()
     }
 
-    @Test fun tabletCena() = check("tablet", "scene", fullscreen = false, live = true)
-    @Test fun tabletSobreOVideo() = check("tablet", "video", fullscreen = false, live = true)
-    @Test fun tabletTelaCheia() = check("tablet", "video", fullscreen = true, live = true)
-    @Test fun tabletSemCamera() = check("tablet", "scene", fullscreen = true, live = false)
-    @Test @Config(sdk = [34], qualifiers = PHONE) fun celularCena() = check("celular", "scene", fullscreen = false, live = true)
-    @Test @Config(sdk = [34], qualifiers = PHONE) fun celularSobreOVideo() = check("celular", "video", fullscreen = false, live = true)
-    @Test @Config(sdk = [34], qualifiers = PHONE) fun celularTelaCheia() = check("celular", "video", fullscreen = true, live = true)
-    @Test @Config(sdk = [34], qualifiers = PHONE) fun celularSemCamera() = check("celular", "scene", fullscreen = false, live = false)
+    @Test fun tabletCena() = check("scene", fullscreen = false, live = true)
+    @Test fun tabletSobreOVideo() = check("video", fullscreen = false, live = true)
+    @Test fun tabletTelaCheia() = check("video", fullscreen = true, live = true)
+    @Test fun tabletSemCamera() = check("scene", fullscreen = true, live = false)
+    @Test @Config(sdk = [34], qualifiers = PHONE) fun celularCena() = check("scene", fullscreen = false, live = true)
+    @Test @Config(sdk = [34], qualifiers = PHONE) fun celularSobreOVideo() = check("video", fullscreen = false, live = true)
+    @Test @Config(sdk = [34], qualifiers = PHONE) fun celularTelaCheia() = check("video", fullscreen = true, live = true)
+    @Test @Config(sdk = [34], qualifiers = PHONE) fun celularSemCamera() = check("scene", fullscreen = false, live = false)
 }

@@ -81,7 +81,7 @@ class MainActivity : AppCompatActivity() {
             this, b, prefs, handler, ::toast,
             // carro ligado (o OBD conectou): abre a Estrada sozinha, se a opção estiver ligada
             onConnected = { if (prefs.getBoolean("autoRoad", true)) road.show() },
-            onSpeed = road::onCarSpeed, onLights = road::onCarLights, onTurn = lens::onTurnSignal,
+            onSpeed = road::onCarSpeed, onLights = road::onCarLights, onTurn = lens::onTurnSignal, onAlert = road::onCarAlert,
         )
         settings = SettingsDialog(this)
         updates = UpdateCard(this, b, cm, phone = { phone }, toast = ::toast)

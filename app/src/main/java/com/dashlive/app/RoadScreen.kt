@@ -306,6 +306,14 @@ internal class RoadScreen(
         if (open && !trips.replaying) b.roadView.speedKmh = v
     }
 
+    /** Motor, bateria ou tanque: aviso grande na Estrada; no vídeo, mensagem curta. */
+    fun onCarAlert(alert: CarAlerts.Alert) {
+        if (!config.carAlerts) return
+        sounds.play(alert.cue)
+        val n = alert.notice
+        if (open) notices.show(n, SystemClock.elapsedRealtime()) else toast(listOfNotNull(n.title, n.detail).joinToString(". "))
+    }
+
     /** As luzes do carro aparecem na Estrada (na demonstração são de mentira). */
     fun onCarLights(l: CarPanel.Lights) {
         lights = l

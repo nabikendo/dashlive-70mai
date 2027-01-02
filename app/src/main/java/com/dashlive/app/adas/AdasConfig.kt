@@ -36,7 +36,12 @@ class AdasConfig(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("alert_lead_moved", true)
         set(v) = prefs.edit().putBoolean("alert_lead_moved", v).apply()
 
-    /** Falar os avisos da rua em vez de bipar. */
+    /** Avisar motor quente, bateria fraca e tanque baixo (OBD2). */
+    var carAlerts: Boolean
+        get() = prefs.getBoolean("alert_car", true)
+        set(v) = prefs.edit().putBoolean("alert_car", v).apply()
+
+    /** Falar os avisos em vez de bipar. */
     var voice: Boolean
         get() = prefs.getBoolean("alert_voice", false)
         set(v) = prefs.edit().putBoolean("alert_voice", v).apply()

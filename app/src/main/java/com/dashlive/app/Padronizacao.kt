@@ -48,7 +48,7 @@ object SettingsBackup {
         "adas_sensitivity" to "s", "adas_volume" to "i", "adas_frame_skip" to "i",
         "adas_calibration_f_px" to "f", "adas_calibration_x_offset" to "f",
         // avisos na Estrada
-        "alert_speed_radar" to "b", "alert_lead_moved" to "b", "alert_voice" to "b",
+        "alert_speed_radar" to "b", "alert_lead_moved" to "b", "alert_car" to "b", "alert_voice" to "b",
         // padronização
         "refreshRate" to "i", "economyMode" to "b", "dynamicTheme" to "b", "liquidGlass" to "b",
         "screenPrivacy" to "b", "vibrateButtons" to "b", "biometricLock" to "b",
@@ -114,7 +114,7 @@ object SettingsSearch {
         Entry("estrada", "Estrada", "3d cena tesla ao redor do carro deteccao veiculos mapa rua abrir inicio"),
         Entry("viagens", "Viagens gravadas", "replay reproduzir historico csv"),
         Entry("adas", "Assistência ao motorista (FCW/LDW)", "colisao faixa aviso bipe sensibilidade volume som"),
-        Entry("avisos", "Avisos na Estrada: bipes e voz", "radar limite velocidade curva lombada voz falar bipe som volume silencio carro da frente andou semaforo"),
+        Entry("avisos", "Avisos na Estrada: bipes e voz", "radar limite velocidade curva lombada voz falar bipe som volume silencio carro da frente andou semaforo motor quente temperatura bateria tanque combustivel"),
         Entry("re", "Câmera de ré pela seta", "re seta obd tempo"),
         Entry("mapas", "Mapas offline", "osm openstreetmap baixar cidade rua"),
         Entry("obd", "Carro (OBD2)", "elm327 bluetooth velocidade rpm adaptador"),

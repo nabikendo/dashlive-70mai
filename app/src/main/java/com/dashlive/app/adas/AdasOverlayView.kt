@@ -159,6 +159,9 @@ class AdasOverlayView @JvmOverloads constructor(c: Context, a: AttributeSet? = n
         val icon = when (n.kind) {
             Notice.Kind.LEAD_MOVED -> R.drawable.ic_notice_go
             Notice.Kind.STOP -> R.drawable.ic_notice_stop
+            Notice.Kind.ENGINE -> R.drawable.ic_notice_engine
+            Notice.Kind.BATTERY -> R.drawable.ic_notice_battery
+            Notice.Kind.FUEL -> R.drawable.ic_notice_fuel
             Notice.Kind.RADAR -> R.drawable.ic_notice_radar
             Notice.Kind.OVER_LIMIT -> R.drawable.ic_notice_limit
             Notice.Kind.CURVE_LEFT, Notice.Kind.CURVE_RIGHT -> R.drawable.ic_notice_curve

@@ -4,13 +4,13 @@ import kotlin.math.roundToInt
 
 /** Aviso grande no alto da Estrada. [urgent] = pede para reduzir agora. */
 data class Notice(val kind: Kind, val title: String, val detail: String? = null, val urgent: Boolean = false) {
-    enum class Kind { LEAD_MOVED, STOP, RADAR, OVER_LIMIT, CURVE_LEFT, CURVE_RIGHT, BUMP }
+    enum class Kind { LEAD_MOVED, STOP, ENGINE, BATTERY, FUEL, RADAR, OVER_LIMIT, CURVE_LEFT, CURVE_RIGHT, BUMP }
 }
 
 /** O som de um aviso: com a voz ligada, a frase; sem ela (ou sem [phrase]), o bipe. */
 class Cue(val beep: Beep, val phrase: String?)
 
-enum class Beep { LIMIT, RADAR, LEAD_MOVED }
+enum class Beep { LIMIT, RADAR, LEAD_MOVED, CAR }
 
 /**
  * Escolhe o que avisar: um aviso grande por vez, do mais ao menos importante, e os sons que começam agora.
@@ -26,7 +26,12 @@ class RoadNotices {
     private val leadMoved = LeadMoved()
     private var movedUntil = 0L
     private var overUntil = 0L
+    private var car: Notice? = null
+    private var carUntil = 0L
     private var curving = false
+
+    /** Aviso do carro (motor, bateria, tanque): fica uns segundos na tela. */
+    fun show(carNotice: Notice, nowMs: Long) { car = carNotice; carUntil = nowMs + CAR_MS }
 
     /** Passou do limite (com a folga) e ainda não voltou para dentro dele. */
     val overLimit: Boolean get() = speedAlarm.count > 0
@@ -59,6 +64,7 @@ class RoadNotices {
         val notice = when {
             nowMs < movedUntil -> Notice(Notice.Kind.LEAD_MOVED, MOVED)
             stopSign && !stopped -> Notice(Notice.Kind.STOP, "PARE", "placa à frente", urgent = true)
+            nowMs < carUntil -> car
             road?.radarM != null -> Notice(
                 Notice.Kind.RADAR, "Radar em ${OsmMap.tens(road.radarM!!)} m", limit?.let { "Limite $it km/h" }, urgent = overLimit,
             )
@@ -94,6 +100,7 @@ class RoadNotices {
         /** Você também andou: o aviso já cumpriu o papel. */
         private const val MOVED_STOP_KMH = 5f
         private const val OVER_MS = 6000L
+        private const val CAR_MS = 10_000L
         /** Curva e lombada só interessam andando (25 km/h). */
         private const val MIN_MPS = 7f
 

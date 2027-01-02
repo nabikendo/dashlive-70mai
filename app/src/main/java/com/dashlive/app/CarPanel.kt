@@ -21,7 +21,7 @@ import java.io.File
 
 /**
  * O carro pelo adaptador OBD2 (ELM327): conexão, cartão "Carro" com os valores e as luzes, e o menu do
- * adaptador. A velocidade e as luzes seguem para quem usa ([onSpeed], [onLights], [onTurn]).
+ * adaptador. A velocidade, as luzes e os avisos seguem para quem usa ([onSpeed], [onLights], [onTurn], [onAlert]).
  */
 @SuppressLint("MissingPermission") // tudo daqui passa antes por allowed()
 internal class CarPanel(
@@ -37,6 +37,8 @@ internal class CarPanel(
     private val onLights: (Lights) -> Unit,
     /** A seta ligou ou desligou (qualquer lado). */
     private val onTurn: (on: Boolean) -> Unit,
+    /** Motor quente, bateria ou tanque. */
+    private val onAlert: (CarAlerts.Alert) -> Unit,
 ) {
     data class Lights(
         val left: Boolean = false, val right: Boolean = false,
@@ -45,6 +47,7 @@ internal class CarPanel(
 
     private var obd: ObdManager? = null
     private var lights = Lights()
+    private val alerts = CarAlerts()
 
     private var address: String
         get() = prefs.getString("obdAddr", "")!!
@@ -107,6 +110,10 @@ internal class CarPanel(
         b.carVolts.text = d.volts?.let { "%.1f V".format(it) } ?: ""
         val now = SystemClock.elapsedRealtime()
         if (d.speed != null) onSpeed(d.speed.toFloat())
+        alerts.update(now, d).forEach(onAlert)
+        b.carTemp.setTextColor(a.getColor(if (alerts.engineHot) R.color.live else R.color.text))
+        b.carFuel.setTextColor(a.getColor(if (alerts.fuelLow) R.color.warn else R.color.text))
+        b.carVolts.setTextColor(a.getColor(if (alerts.batteryLow) R.color.warn else R.color.text_muted))
         // Setas e faróis (Ford Ka). A 0x3B3 chega ~2x/s e manda no liga/desliga; a 0x3C3 (a cada ~3 s)
         // só diz se é farol baixo ou alto. Mensagem velha (escuta perdida, ignição desligada) = apagado.
         val bodyOk = d.bodyAt > 0 && now - d.bodyAt < 3000

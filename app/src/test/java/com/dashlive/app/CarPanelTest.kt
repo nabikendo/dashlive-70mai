@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 /** O cartão "Carro" na tela de verdade, com as leituras do adaptador de mentira. */
 @RunWith(RobolectricTestRunner::class)
@@ -53,6 +54,35 @@ class CarPanelTest {
         // o carro parou de informar a velocidade: volta a valer a do GPS
         s.gps(-30.0, -20.0, 60f, 0f)
         assertEquals(60f, s.road.speedKmh!!, 0.1f)
+        s.close()
+    }
+
+    private fun MainScreen.hot() = repeat(20) {
+        activity.car.onData(ObdManager.Data(speed = 47, rpm = 2100, coolant = 117, fuel = 40, volts = 14.1f)); advance(1000)
+    }
+
+    @Test fun motorQuenteApareceGrandeNaEstrada() {
+        val s = MainScreen()
+        s.hot()
+        assertEquals("Motor muito quente: 117 °C", s.notice?.title)
+        assertEquals(s.activity.getColor(R.color.live), s.activity.findViewById<TextView>(R.id.carTemp).currentTextColor)
+        s.advance(11_000)
+        assertEquals("o aviso sai depois de 10 s", null, s.notice)
+        s.close()
+    }
+
+    @Test fun motorQuenteNoVideoViraMensagem() {
+        val s = MainScreen()
+        s.activity.findViewById<View>(R.id.btnRoad).performClick(); s.advance(200)
+        s.hot()
+        assertEquals("Motor muito quente: 117 °C. Pare em lugar seguro e desligue", ShadowToast.getTextOfLatestToast())
+        s.close()
+    }
+
+    @Test fun avisosDoCarroDesligados() {
+        val s = MainScreen(prefs = mapOf("alert_car" to false))
+        s.hot()
+        assertEquals(null, s.notice)
         s.close()
     }
 

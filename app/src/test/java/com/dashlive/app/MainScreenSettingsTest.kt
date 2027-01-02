@@ -43,7 +43,7 @@ class MainScreenSettingsTest {
         "economyMode" to false, "dynamicTheme" to true, "liquidGlass" to true, "startRoad" to true,
         "screenPrivacy" to false, "vibrateButtons" to true, "nightDim" to true, "autoRoad" to true,
         "autoUpdateCheck" to true, "biometricLock" to false, "language" to "system",
-        "alert_speed_radar" to true, "alert_lead_moved" to true, "alert_voice" to false,
+        "alert_speed_radar" to true, "alert_lead_moved" to true, "alert_car" to true, "alert_voice" to false,
     )
 
     @Test fun salvarSemMexerDeixaTudoNoPadrao() {
@@ -60,7 +60,7 @@ class MainScreenSettingsTest {
             "Mostrar a câmera de ré" to "autoRear", "Modo economia" to "economyMode", "Tema dinâmico" to "dynamicTheme",
             "Vidro nos cartões" to "liquidGlass", "Abrir na Estrada" to "startRoad", "Privacidade na tela" to "screenPrivacy",
             "Vibrar" to "vibrateButtons", "Baixar o brilho" to "nightDim", "Abrir a Estrada ao conectar" to "autoRoad",
-            "Som do limite" to "alert_speed_radar", "Avisar quando o carro da frente" to "alert_lead_moved",
+            "Som do limite" to "alert_speed_radar", "Avisar quando o carro da frente" to "alert_lead_moved", "Avisar motor quente" to "alert_car",
             "Falar os avisos" to "alert_voice", "Verificar atualização" to "autoUpdateCheck", "Pedir biometria" to "biometricLock", "Forçar RTSP" to "tcp",
         )
         val s = MainScreen()
