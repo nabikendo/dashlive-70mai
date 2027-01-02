@@ -2,8 +2,6 @@ package com.dashlive.app
 
 import android.app.AlertDialog
 import android.content.Context
-import android.view.View
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.CompoundButton
@@ -25,16 +23,7 @@ import org.robolectric.annotation.Config
 class MainScreenSettingsTest {
     private val prefs get() = RuntimeEnvironment.getApplication().getSharedPreferences("dashlive", Context.MODE_PRIVATE)
 
-    private fun all(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
-    private fun views(s: MainScreen) = all(s.dialog!!.window!!.decorView)
-    private inline fun <reified T : TextView> MainScreen.item(text: String): T =
-        views(this).filterIsInstance<T>().firstOrNull { it.text.startsWith(text) }
-            ?: throw AssertionError("não achei '$text' em ${views(this).filterIsInstance<TextView>().map { it.text }}")
-
-    private fun MainScreen.open() { activity.findViewById<View>(R.id.btnSettings).performClick(); advance(200); assertNotNull(dialog) }
-    private fun MainScreen.press(which: Int) {
-        (dialog as androidx.appcompat.app.AlertDialog).getButton(which).performClick(); advance(200)
-    }
+    private fun MainScreen.open() { tap(R.id.btnSettings); assertNotNull(dialog) }
 
     /** O valor de cada chave quando ninguém mexeu em nada. */
     private val defaults = mapOf<String, Any>(
@@ -94,7 +83,7 @@ class MainScreenSettingsTest {
     @Test fun enderecoDaCameraEPadrao() {
         val s = MainScreen()
         s.open()
-        views(s).filterIsInstance<android.widget.EditText>().first().setText("10.0.0.7")
+        s.views().filterIsInstance<android.widget.EditText>().first().setText("10.0.0.7")
         s.press(AlertDialog.BUTTON_POSITIVE)
         assertEquals("10.0.0.7", prefs.all["ip"])
         s.open(); s.press(AlertDialog.BUTTON_NEUTRAL) // Câmera padrão
@@ -111,13 +100,14 @@ class MainScreenSettingsTest {
             "Permissões explicadas" to "Permissões explicadas", "Privacidade" to StandardTexts.PRIVACY_TITLE,
             "Agradecimentos" to StandardTexts.CREDITS_TITLE, "Rever a introdução" to StandardTexts.ONBOARDING[0].first,
             "Enviar feedback" to "Enviar feedback", "Mapas offline" to "Mapas offline", "Android Auto" to "Android Auto no tablet",
+            "Wi-Fi da câmera" to "Wi-Fi da câmera",
         )
         val s = MainScreen()
         for ((button, title) in titles) {
             s.open()
             s.item<Button>(button).performClick(); s.advance(200)
             assertNotNull("'$button' não abriu nada", s.dialog)
-            assertTrue("'$button' abriu ${views(s).filterIsInstance<TextView>().map { it.text }}", views(s).filterIsInstance<TextView>().any { it.text == title })
+            assertTrue("'$button' abriu ${s.views().filterIsInstance<TextView>().map { it.text }}", s.views().filterIsInstance<TextView>().any { it.text == title })
             s.dialog!!.dismiss(); s.advance(100)
         }
         s.close()

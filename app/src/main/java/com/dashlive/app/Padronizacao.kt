@@ -111,6 +111,7 @@ object SettingsSearch {
 
     val ENTRIES = listOf(
         Entry("cameras", "Câmeras (frontal/traseira)", "lente frontal traseira alternar celular"),
+        Entry("wifi", "Wi-Fi da câmera", "senha rede conectar entrar sozinho automatico 70mai"),
         Entry("estrada", "Estrada", "3d cena tesla ao redor do carro deteccao veiculos mapa rua abrir inicio"),
         Entry("viagens", "Viagens gravadas", "replay reproduzir historico csv"),
         Entry("adas", "Assistência ao motorista (FCW/LDW)", "colisao faixa aviso bipe sensibilidade volume som frear salvar video"),
@@ -169,6 +170,7 @@ object StandardTexts {
         O DashLive não tem conta nem servidor próprio e não envia seus dados para o desenvolvedor.
 
         • Vídeo: vem da sua câmera 70mai pela rede Wi-Fi local. Não sai do aparelho.
+        • Wi-Fi da câmera: o nome e a senha que o app usa para entrar nela ficam só no aparelho, fora do backup do Google e do backup das configurações.
         • Posição: para desenhar a rua real na Estrada, a posição do GPS é enviada aos servidores do OpenStreetMap (Overpass), junto com o pedido das ruas em volta. Com mapas offline baixados, a Estrada usa o mapa guardado e não precisa dessa consulta.
         • Viagens: com a Estrada aberta, a viagem é gravada em CSV só no aparelho (pasta do app). Nada é enviado, nem para o backup do Google.
         • Diagnóstico e feedback: só saem do aparelho se você tocar em compartilhar/enviar, e vão para onde você escolher.
@@ -204,7 +206,7 @@ object StandardTexts {
     val ONBOARDING = listOf(
         "Bem-vindo ao DashLive" to
             "Ele mostra o vídeo ao vivo da câmera 70mai A200 neste aparelho.\n\n" +
-            "1. Ligue a câmera.\n2. Conecte este aparelho ao Wi-Fi da câmera (70mai_…).\n" +
+            "1. Ligue a câmera.\n2. Toque em \"Procurando a câmera\" e digite a senha do Wi-Fi dela: depois o app entra sozinho.\n" +
             "3. Feche o app oficial da 70mai se ele estiver usando o vídeo — a câmera manda um vídeo por vez.",
         "Câmeras e Estrada" to
             "Em Câmeras você troca entre a lente frontal e a traseira (uma por vez) ou alterna entre elas.\n\n" +

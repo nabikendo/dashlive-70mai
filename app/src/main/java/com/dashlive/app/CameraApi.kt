@@ -38,6 +38,22 @@ object CameraApi {
         return false
     }
 
+    /** Nome do Wi-Fi da câmera, pelo `getwifi.cgi` (responde sem pareamento); null se não deu para ler. */
+    fun wifiName(network: Network, ip: String): String? = try {
+        val c = network.openConnection(URL("http://$ip/cgi-bin/getwifi.cgi")) as HttpURLConnection
+        c.connectTimeout = 2000
+        c.readTimeout = 2500
+        val body = c.inputStream.bufferedReader().use { it.readText() } // tem a senha: não vai para o log
+        c.disconnect()
+        wifiNameIn(body)
+    } catch (e: Exception) {
+        null
+    }
+
+    /** O valor do primeiro campo que termina em "ssid", em JSON ou no formato antigo da HiSilicon (`var wifissid="…";`). */
+    fun wifiNameIn(body: String): String? =
+        Regex("""ssid"?\s*[:=]\s*"([^"]+)"""", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)
+
     /**
      * Pede a lente do vídeo ao vivo. Devolve true se a câmera respondeu ResultCode 0. [network] = o Wi-Fi
      * da câmera: ao sair do app o processo é solto dele antes de o pedido sair.

@@ -135,7 +135,9 @@ internal class SettingsDialog(private val a: MainActivity) {
     }
 
     private fun camera(f: Form): () -> Unit {
-        f.section("Câmera (avançado)")
+        f.section("Câmera")
+        f.button("Wi-Fi da câmera…", then { a.showCameraWifi() })
+        f.label("Avançado")
         val ip = f.field("IP da câmera (vazio = automático)", a.source.ip)
         val url = f.field("URL RTSP personalizada (opcional)", a.source.customUrl)
         val tcp = f.check("Forçar RTSP por TCP (use se a imagem não abrir)", a.source.forceTcp)
@@ -257,6 +259,7 @@ internal class SettingsDialog(private val a: MainActivity) {
     private fun open(id: String) {
         when (id) {
             "cameras" -> a.cameras.show()
+            "wifi" -> a.showCameraWifi()
             "estrada" -> a.road.show()
             "viagens" -> a.road.trips.show()
             "mapas" -> a.road.showOfflineMaps()

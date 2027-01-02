@@ -24,6 +24,8 @@ class OfflineMapsDialog(
     private val cm: ConnectivityManager,
     private val position: () -> Pair<Double, Double>?,
     private val onChanged: () -> Unit,
+    /** Sem internet: explica e, se der, chama [retry] quando ela voltar. */
+    private val noInternet: (retry: () -> Unit) -> Unit,
 ) {
     private val dp = a.resources.displayMetrics.density
 
@@ -147,7 +149,8 @@ class OfflineMapsDialog(
                         )
                         .setPositiveButton("OK") { _, _ -> show() }.show()
                 }.onFailure { e ->
-                    AlertDialog.Builder(a).setTitle("Não deu para baixar")
+                    if (e is Updater.NoInternet) noInternet { download(region) }
+                    else AlertDialog.Builder(a).setTitle("Não deu para baixar")
                         .setMessage(e.message ?: e.javaClass.simpleName)
                         .setPositiveButton("OK") { _, _ -> show() }.show()
                 }

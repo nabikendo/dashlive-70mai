@@ -13,6 +13,8 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import com.dashlive.app.adas.AdasOverlayView
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
@@ -105,6 +107,19 @@ internal class MainScreen(
 
     /** Último diálogo aberto e ainda na tela. */
     val dialog: Dialog? get() = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }
+
+    private fun all(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
+    /** Tudo o que há no diálogo aberto. */
+    fun views(): List<View> = all(dialog!!.window!!.decorView)
+    /** O texto, botão ou caixa do diálogo que começa com [text]. */
+    inline fun <reified T : TextView> item(text: String): T = views().filterIsInstance<T>().firstOrNull { it.text.startsWith(text) }
+        ?: throw AssertionError("não achei '$text' em ${views().filterIsInstance<TextView>().map { it.text }}")
+    /** Toca num dos botões de baixo do diálogo (`AlertDialog.BUTTON_…`). */
+    fun press(which: Int) { (dialog as AlertDialog).getButton(which).performClick(); advance(200) }
+
+    /** O texto de uma parte da tela. */
+    fun text(id: Int): String = activity.findViewById<TextView>(id).text.toString()
+    fun tap(id: Int) { activity.findViewById<View>(id).performClick(); advance(200) }
 
     /** Desenha a tela inteira (sem os diálogos) num bitmap. */
     fun draw(): Bitmap = draw(activity.window.decorView)

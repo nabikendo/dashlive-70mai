@@ -17,6 +17,8 @@ internal class UpdateCard(
     private val cm: ConnectivityManager,
     private val phone: () -> Boolean,
     private val toast: (String) -> Unit,
+    /** Sem internet: explica e, se der, chama [retry] quando ela voltar. */
+    private val noInternet: (retry: () -> Unit) -> Unit,
 ) {
     private var release: Updater.Release? = null
     private var apk: File? = null
@@ -56,8 +58,7 @@ internal class UpdateCard(
                 when (result) {
                     is Updater.Check.Available -> show(result.release)
                     Updater.Check.UpToDate -> if (manual) toast("Você já está na versão mais recente (${BuildConfig.VERSION_NAME})")
-                    Updater.Check.NoInternet ->
-                        if (manual) toast("Sem internet. Saia do Wi-Fi da câmera e conecte a um Wi-Fi com internet para atualizar.")
+                    Updater.Check.NoInternet -> if (manual) noInternet { check(manual = true) }
                     is Updater.Check.Failed -> if (manual) toast("Não foi possível verificar: ${result.reason}")
                 }
             }
@@ -108,7 +109,7 @@ internal class UpdateCard(
                     if (!Updater.install(a, it)) toast("Permita instalar apps do DashLive e volte para concluir.")
                 }.onFailure {
                     b.btnUpdateNowText.text = "Tentar de novo"
-                    toast("Falha no download: ${it.message}")
+                    if (it is Updater.NoInternet) noInternet(::install) else toast("Falha no download: ${it.message}")
                 }
             }
         }.start()

@@ -6,10 +6,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.ConnectivityManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
@@ -51,7 +53,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var updates: UpdateCard
     internal lateinit var source: CameraSource
     internal lateinit var lens: LensControl
-    private lateinit var wifi: CameraWifi
+    private lateinit var savedWifi: SavedWifi
+    internal lateinit var wifi: CameraWifi
     private lateinit var cameraState: CameraState
     internal lateinit var cameras: CameraMenu
     internal lateinit var video: LiveVideo
@@ -77,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         captures = Captures(this, video, handler, ::toast)
         road = RoadScreen(
             this, b, prefs, handler, config, source, video, lens, cm, ::toast,
-            onChanged = ::onRoadChanged, onDay = ::applyBrightness, onBrake = { captures.onBrake() },
+            onChanged = ::onRoadChanged, onDay = ::applyBrightness, onBrake = { captures.onBrake() }, noInternet = ::noInternet,
         )
         car = CarPanel(
             this, b, prefs, handler, ::toast,
@@ -86,7 +89,7 @@ class MainActivity : AppCompatActivity() {
             onSpeed = road::onCarSpeed, onLights = road::onCarLights, onTurn = lens::onTurnSignal, onAlert = road::onCarAlert,
         )
         settings = SettingsDialog(this)
-        updates = UpdateCard(this, b, cm, phone = { phone }, toast = ::toast)
+        updates = UpdateCard(this, b, cm, phone = { phone }, toast = ::toast, noInternet = ::noInternet)
         setUpLayout()
         setUpButtons()
         refreshInfo()
@@ -104,7 +107,13 @@ class MainActivity : AppCompatActivity() {
         source = CameraSource(prefs)
         // câmera do celular: pelo teste (--ez phoneCam true) ou pelo menu Câmeras (guardado até trocar)
         source.phoneCam = (BuildConfig.DEBUG && intent.getBooleanExtra("phoneCam", false)) || prefs.getBoolean("phoneCamTest", false)
-        wifi = CameraWifi(cm, handler, source, onCamera = ::onCameraWifi, onOther = ::onOtherWifi, onLost = ::onWifiLost)
+        savedWifi = SavedWifi(this)
+        val radio = applicationContext.getSystemService(WifiManager::class.java)
+        wifi = CameraWifi(
+            cm, handler, source, savedWifi, wifiOn = { radio?.isWifiEnabled != false },
+            onCamera = ::onCameraWifi, onOther = { noCamera("Fora do Wi-Fi da câmera") }, onLost = { noCamera("Câmera desconectada") },
+            onRefused = ::onWifiRefused,
+        )
         lens = LensControl(
             prefs, worker = Executors.newSingleThreadExecutor(),
             command = { rear -> val ip = source.address; val net = wifi.network; { CameraApi.setLens(ip, rear, net) } },
@@ -122,8 +131,10 @@ class MainActivity : AppCompatActivity() {
         )
         video = LiveVideo(
             this, b, prefs, handler, source, lens, SecondVideo(this, b, handler, source),
-            allowed = { visible && (source.phoneCam || !wifi.elsewhere) },
-            name = cameras::name, onState = ::showState,
+            allowed = { visible && (source.phoneCam || wifi.network != null || !wifi.elsewhere && !wifi.automatic) },
+            name = cameras::name,
+            // sem Wi-Fi nenhum o vídeo tenta assim mesmo (há aparelhos que não avisam): o que ajuda é entrar no dela
+            onState = { state, title, sub -> showState(state, title, if (state == State.ERROR && offCamera) wifiHint() else sub) },
             onSize = { w, h -> b.roadView.setVideoSize(w, h); b.adasOverlay.setVideoSize(w, h) },
         )
     }
@@ -135,7 +146,7 @@ class MainActivity : AppCompatActivity() {
         b.btnChannel.setOnClickListener { cameras.show() }
         b.btnPhoto.setOnClickListener { captures.photo() }
         b.btnClip.setOnClickListener { captures.clip() }
-        b.btnReload.setOnClickListener { video.start() }
+        b.btnReload.setOnClickListener { if (offCamera) connectCamera() else video.start() }
         b.btnFullscreen.setOnClickListener { setFullscreen(true) }
         b.btnExitFs.setOnClickListener { setFullscreen(false) }
         b.playerView.setOnClickListener { if (fullscreen) setFullscreen(false) }
@@ -172,8 +183,9 @@ class MainActivity : AppCompatActivity() {
         visible = true
         road.onStart()
         car.start()
-        showState(State.CONNECTING, "Procurando a câmera", "Conecte o aparelho ao $WIFI_NAME")
         wifi.start()
+        showState(State.CONNECTING, "Procurando a câmera", wifiHint())
+        onStatusTap { connectCamera() }
         // Alguns aparelhos não avisam que o Wi-Fi está pronto: tenta mesmo assim depois de 4 s
         handler.postDelayed({ video.startIfIdle() }, 4000)
         if (prefs.getBoolean("autoUpdateCheck", true)) updates.checkOnOpen()
@@ -217,31 +229,99 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- Wi-Fi da câmera
 
+    /** O vídeo vem da A200 e o aparelho não está no Wi-Fi dela. */
+    private val offCamera get() = wifi.network == null && source.isA200 && !source.manual
+
     private fun onCameraWifi() {
-        b.statusCard.setOnClickListener(null)
-        b.overlay.setOnClickListener(null)
-        b.overlay.isClickable = false
+        onStatusTap(null)
         road.searching = true
         refreshInfo()
         video.start()
     }
 
-    /** Wi-Fi que não é a câmera: não adianta tentar o vídeo (antes ficava batendo no roteador de casa). */
-    private fun onOtherWifi() {
-        road.searching = false
-        stopVideo("Fora do Wi-Fi da câmera", "O aparelho está em outra rede Wi-Fi (o Android prefere a que tem internet). Toque aqui para escolher o $WIFI_NAME")
-        // Toque no aviso abre o painel de Wi-Fi do Android por cima do app
-        b.overlay.setOnClickListener { openWifiPanel() }
-        b.statusCard.setOnClickListener { openWifiPanel() }
+    private fun onWifiRefused() {
+        noCamera("Não entrou no Wi-Fi da câmera", "Toque aqui e confira a senha dela")
+        onStatusTap { showCameraWifi() }
     }
 
-    private fun onWifiLost() = stopVideo("Câmera desconectada", "Conecte o aparelho ao $WIFI_NAME")
-
-    private fun stopVideo(title: String, subtitle: String) {
+    /**
+     * Sem a câmera não adianta tentar o vídeo (ficaria batendo no roteador de casa): [title] diz o que houve, e o
+     * toque no aviso leva a ela.
+     */
+    private fun noCamera(title: String, hint: String = wifiHint()) {
+        road.searching = false
         lens.available = false // fora da rede dela, 192.168.0.1 pode ser outro aparelho
         lens.stop()
         video.stop()
-        showState(State.ERROR, title, subtitle)
+        if (wifi.automatic) showState(State.CONNECTING, "Esperando a câmera", hint)
+        else showState(State.ERROR, if (wifi.paused) "Câmera em pausa" else title, hint)
+        onStatusTap { connectCamera() }
+    }
+
+    /** Curto: no celular o aviso é uma pílula de uma linha só. */
+    private fun wifiHint() = when {
+        wifi.paused -> "Toque aqui para voltar a ela"
+        wifi.automatic -> "O app entra sozinho quando ela ligar"
+        CameraWifi.CAN_JOIN -> "Toque aqui para entrar no Wi-Fi dela"
+        else -> "Toque aqui e escolha o Wi-Fi 70mai…"
+    }
+
+    /** O toque no estado, no cartão ou por cima do vídeo; null = o vídeo está aí, não há o que fazer. */
+    private fun onStatusTap(act: (() -> Unit)?) {
+        for (v in listOf(b.statusCard, b.overlay)) {
+            v.setOnClickListener(act?.let { View.OnClickListener { _ -> it() } })
+            v.isClickable = act != null
+        }
+    }
+
+    /** Entra no Wi-Fi da câmera; sem a senha guardada, ou se o app já está esperando a câmera, mostra as opções. */
+    private fun connectCamera() {
+        when {
+            source.phoneCam -> Unit
+            !CameraWifi.CAN_JOIN -> openWifiPanel()
+            savedWifi.password.isBlank() || wifi.automatic -> showCameraWifi()
+            else -> joinCamera()
+        }
+    }
+
+    internal fun showCameraWifi() {
+        if (!CameraWifi.CAN_JOIN) return openWifiPanel()
+        CameraWifiDialog(
+            this, savedWifi, look.accent, onConnect = ::joinCamera, onAndroid = ::openWifiPanel,
+            onChanged = { wifi.refresh(); if (wifi.network == null) noCamera("Câmera desconectada") },
+        ).show()
+    }
+
+    private fun joinCamera() {
+        if (!wifi.join()) { toast("Ligue o Wi-Fi do aparelho primeiro"); openWifiPanel(); return }
+        if (wifi.automatic) noCamera("")
+        else showState(State.CONNECTING, "Entrando no Wi-Fi da câmera", "Se o Android perguntar, toque em Conectar")
+    }
+
+    /**
+     * Sem internet para baixar algo. Se foi o app que pôs o aparelho no Wi-Fi da câmera, oferece sair dele, espera a
+     * internet voltar e faz [retry]; a câmera fica em pausa até o toque no aviso.
+     */
+    internal fun noInternet(retry: () -> Unit) {
+        if (!wifi.holding) return toast("Sem internet. Saia do Wi-Fi da câmera e conecte o aparelho a um Wi-Fi com internet.")
+        AlertDialog.Builder(this)
+            .setTitle("Sem internet")
+            .setMessage("O aparelho está no Wi-Fi da câmera, que não tem internet. Quer sair dele para baixar? O vídeo para até você voltar.")
+            .setPositiveButton("Sair e baixar") { _, _ ->
+                wifi.pause()
+                toast("Esperando a internet…")
+                whenOnline(SystemClock.elapsedRealtime() + 30_000, retry)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun whenOnline(until: Long, act: () -> Unit) {
+        when {
+            Updater.internetNetwork(cm) != null -> act()
+            SystemClock.elapsedRealtime() > until -> toast("O aparelho não achou internet. Conecte a um Wi-Fi com internet e tente de novo.")
+            else -> handler.postDelayed({ whenOnline(until, act) }, 500)
+        }
     }
 
     private fun openWifiPanel() {
@@ -483,7 +563,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
-        const val WIFI_NAME = "Wi-Fi 70mai Dash Cam A200-…"
         const val HEADUNIT_PKG = "com.andrerinas.headunitrevived"
         const val OPEN_ROAD = "com.dashlive.app.OPEN_ROAD"
         const val OPEN_CAMERAS = "com.dashlive.app.OPEN_CAMERAS"

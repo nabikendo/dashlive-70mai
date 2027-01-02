@@ -37,6 +37,8 @@ internal class RoadScreen(
     private val onDay: () -> Unit,
     /** O aviso de colisão mandou frear. */
     private val onBrake: () -> Unit,
+    /** Sem internet para baixar um mapa. */
+    private val noInternet: (retry: () -> Unit) -> Unit,
 ) {
     /** A cena está na tela. */
     var open = false
@@ -378,6 +380,7 @@ internal class RoadScreen(
     fun showOfflineMaps() = OfflineMapsDialog(
         a, cm, position = { lastPosition.get() ?: gps.lastKnown() },
         onChanged = { map.reload() }, // a Estrada pede a rua de novo (agora do mapa guardado)
+        noInternet = noInternet,
     ).show()
 
     // ---------------------------------------------------------------- demonstração (só no build de teste)

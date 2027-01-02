@@ -45,7 +45,7 @@ object OsmPacks {
     }
 
     private fun get(cm: ConnectivityManager, url: String): String {
-        val net = Updater.internetNetwork(cm) ?: throw IOException("sem internet")
+        val net = Updater.internetNetwork(cm) ?: throw Updater.NoInternet()
         val c = net.openConnection(URL(url)) as HttpURLConnection
         c.connectTimeout = 10_000; c.readTimeout = 30_000
         c.setRequestProperty("User-Agent", UA)
@@ -123,7 +123,7 @@ object OsmPacks {
         val box = OsmPack.clip(r.s, r.w, r.n, r.e, r.lat, r.lon, RADIUS_M)
         val chunks = OsmPack.chunks(box[0], box[1], box[2], box[3], STEP)
         val parts = File(dir(ctx), "${r.id}.parts").apply { mkdirs() }
-        val net = Updater.internetNetwork(cm) ?: throw IOException("sem internet")
+        val net = Updater.internetNetwork(cm) ?: throw Updater.NoInternet()
         var done = chunks.indices.count { File(parts, "$it.json").exists() }
         var failed: Exception? = null
         for ((i, c) in chunks.withIndex()) {
